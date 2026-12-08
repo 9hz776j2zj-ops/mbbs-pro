@@ -1,4 +1,4 @@
-const V='mbbs-pro-v1';
+const V='mbbs-pro-v2';
 const CORE=['./','index.html','app.js','clinical.js','pdf.min.js','pdf.worker.min.js','manifest.webmanifest','icon-192.png','icon-512.png','icon-180.png'];
 const OCR=['tesseract.min.js','tess-worker.min.js','tesseract-core-simd-lstm.wasm.js','tesseract-core-lstm.wasm.js','eng.traineddata.gz'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(CORE).then(()=>c.addAll(OCR).catch(()=>{}))).then(()=>self.skipWaiting()))});

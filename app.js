@@ -154,7 +154,14 @@ async function storedFile(rec){
   let f=null;
   if(rec.where==='opfs'&&OPFS)try{f=await(await OPFS.getFileHandle(rec.id+'.pdf')).getFile()}catch(e){}
   else if(rec.where==='idb')f=await tx('file','readonly',s=>s.get(rec.id));
+  else if(rec.where==='cases')f=await casesFile(rec.id);
   if(f)mem.file.set(rec.id,f);return f;
+}
+// a PDF kept by the MBBS Cases app (same web address account): read it from there, never copy or delete it
+async function casesFile(id){
+  try{const d=await(await navigator.storage.getDirectory()).getDirectoryHandle('pdfs');return await(await d.getFileHandle(id+'.pdf')).getFile()}catch(e){}
+  try{const db=await openOldDb();if(db){try{return(await oldGet(db,'file',s=>s.get(id)))||null}finally{db.close()}}}catch(e){}
+  return null;
 }
 async function removeBook(id){
   const rec=lib.get(id);if(!rec)return;lib.delete(id);mem.file.delete(id);bookCache.delete(id);
@@ -409,7 +416,7 @@ async function scanOld(){
   try{if(db.objectStoreNames.contains('meta')){const recs=((await oldGet(db,'meta',s=>s.getAll()))||[]).filter(r=>!lib.has(r.id));if(recs.length)oldAvail={n:recs.length,size:recs.reduce((a,r)=>a+(r.size||0),0)}}}catch(e){}
   db.close();
 }
-async function importFromCases(){
+async function importFromCases(mode){
   if(importing)return;importing=true;const db=await openOldDb();if(!db){importing=false;return}
   let n=0,linked=0;
   try{
@@ -417,21 +424,22 @@ async function importFromCases(){
     try{const subs=await oldGet(db,'kv',s=>s.get('subjects'));if(Array.isArray(subs))for(const x of subs)if(!subjects.includes(x))subjects.push(x);await saveSubjects()}catch(e){}
     let oldDir=null;try{oldDir=await(await navigator.storage.getDirectory()).getDirectoryHandle('pdfs')}catch(e){}
     for(const r of recs){
-      const msg=t=>{const el=$('#impMsg');if(el)el.textContent=`Copying ${n+1} of ${recs.length}: ${r.name}${t?' · '+t:''}`};msg('');
+      const msg=t=>{const el=$('#impMsg');if(el)el.textContent=`${mode==='share'?'Adding':'Copying'} ${n+1} of ${recs.length}: ${r.name}${t?' · '+t:''}`};msg('');
       try{
         const ix=await oldGet(db,'idx',s=>s.get(r.id));if(!ix||!ix.ln)continue;
         let file=null;
         if(r.where==='opfs'&&oldDir)try{file=await(await oldDir.getFileHandle(r.id+'.pdf')).getFile()}catch(e){}
         if(!file)try{file=await oldGet(db,'file',s=>s.get(r.id))}catch(e){}
         let where='link';
-        if(file&&(await freeSpace())>file.size*1.1+200e6){where=await storeFile(r.id,file,(d,t)=>msg(`${fmtSize(d)} of ${fmtSize(t)}`))}else linked++;
+        if(mode==='share'){if(file)where='cases';else linked++}
+        else if(file&&(await freeSpace())>file.size*1.1+200e6){where=await storeFile(r.id,file,(d,t)=>msg(`${fmtSize(d)} of ${fmtSize(t)}`))}else linked++;
         if(where==='link'&&file)mem.file.set(r.id,file);
         await importOld(r,ix,where);n++;render();
       }catch(e){console.warn('Could not copy',r.name,e)}
     }
   }finally{db.close();importing=false}
   await scanOld();render();setStatus();
-  dialog(`<h2>${n} book${n===1?'':'s'} copied</h2><p>${n?'They are ready to search in Clinical Pro. Your MBBS Cases app is not changed.':'Nothing was copied.'}${linked?` ${linked} were saved as index only because there was not enough space; choose those PDFs again when you open them.`:''}</p><div class="row"><button class="btn" data-ok>OK</button></div>`,()=>{});
+  dialog(`<h2>${n} book${n===1?'':'s'} ${mode==='share'?'added':'copied'}</h2><p>${n?(mode==='share'?'They are ready to search in Clinical Pro, using the same PDFs as MBBS Cases, so no extra space is used. Keep them in MBBS Cases: if you remove a book there, Clinical Pro will ask you to choose that PDF again.':'They are ready to search in Clinical Pro. Your MBBS Cases app is not changed.'):'Nothing was copied.'}${linked?` ${linked} were saved as index only because there was not enough space; choose those PDFs again when you open them.`:''}</p><div class="row"><button class="btn" data-ok>OK</button></div>`,()=>{});
 }
 async function importOld(r,ix,where){
   const n=ix.n,body=ix.body||10,sz=Math.round(body*10),pages=[];
@@ -492,7 +500,7 @@ function render(){
   $('#catSeg').innerHTML=CATS.map(c=>`<button type="button" data-c="${c.k}" aria-pressed="${prefs.cat===c.k}">${c.n}</button>`).join('');
   $('#optCopy').checked=prefs.copy;$('#optOcr').checked=prefs.ocr;
   const linkWait=books.filter(r=>r.where==='link'&&r.status==='ready'&&!mem.file.has(r.id)).length;
-  let h=oldAvail&&!prefs.noImport?`<div class="banner"><span id="impMsg">${importing?'Copying…':`Your MBBS Cases app has ${oldAvail.n} book${oldAvail.n>1?'s':''} (${fmtSize(oldAvail.size)}). Copy them here so you do not need to add them again? MBBS Cases keeps its copy.`}</span>${importing?'':'<span><button class="btn sm" id="impYes" type="button">Copy books</button> <button class="btn ghost sm" id="impNo" type="button">No thanks</button></span>'}</div>`:'';
+  let h=oldAvail&&!prefs.noImport?`<div class="banner"><span id="impMsg">${importing?'Copying…':`Your MBBS Cases app has ${oldAvail.n} book${oldAvail.n>1?'s':''} (${fmtSize(oldAvail.size)}). Use them here too? “Same PDFs” uses no extra space; “Separate copies” uses ${fmtSize(oldAvail.size)} more but keeps working if you remove them from MBBS Cases.`}</span>${importing?'':'<span><button class="btn sm" id="impShare" type="button">Use the same PDFs (no extra space)</button> <button class="btn ghost sm" id="impYes" type="button">Separate copies</button> <button class="btn ghost sm" id="impNo" type="button">No thanks</button></span>'}</div>`:'';
   h+=linkWait?`<div class="banner"><span>${linkWait} book${linkWait>1?'s are':' is'} saved as index only. Search works now. To open ${linkWait>1?'them':'it'}, choose the PDF${linkWait>1?'s':''} once each time you open the app.</span><button class="btn sm" id="relinkAll" type="button">Choose PDFs</button></div>`:'';
   const pend=jobs.filter(j=>(j.rec?j.rec.subject:j.subject)===cur&&!(j.rec&&lib.has(j.rec.id)));
   if(pend.length||failed.some(j=>j.subject===cur))h+=`<p class="cathead"><span>Adding</span><span>${jobs.length} in queue</span></p><ul class="shelf">${pend.map(j=>jobRow(j)).join('')}${failed.filter(j=>j.subject===cur).map(j=>`<li class="book" style="--c:var(--bad)"><i></i><div><b>${esc(j.file.name)}</b><span class="warn">${esc(j.err)}</span></div><div class="acts"><button class="btn ghost sm" data-dismiss="${j.id}">OK</button></div></li>`).join('')}</ul>`;
@@ -501,7 +509,7 @@ function render(){
     h+=`<p class="cathead"><span>${c.n}</span><span>${bs.length}</span></p><ul class="shelf">${bs.map(r=>{
       const j=jobs.find(x=>x.rec===r||x.id===r.id);if(j)return jobRow(j,r);
       const st=r.status==='ready'?`${r.pages} pages · ${fmtSize(r.size)}${r.ocrPages?` · ${r.ocrPages} pages read by OCR`:''}`:r.status==='indexing'||r.status==='paused'?`Stopped at page ${Math.min(r.next,r.pages)} of ${r.pages||'?'}`:'';
-      return`<li class="book" style="--c:${CATC[r.cat]||CATC.other}"><i></i><div><b>${esc(r.name)}${r.where==='link'?'<span class="tag">index only</span>':''}</b><span>${st}</span>${r.note?`<span class="warn"><br>${esc(r.note)}</span>`:''}${r.err?`<span class="warn"><br>${esc(r.err)}</span>`:''}${r.status==='ready'&&r.scanned?'<span class="warn"><br>Most pages have no readable text. Add it again with OCR turned on.</span>':''}</div><div class="acts">${r.status==='ready'?`<button class="btn ghost sm" data-open="${r.id}">Open</button>`:`<button class="btn ghost sm" data-resume="${r.id}">Continue</button>`}<button class="btn ghost sm" data-edit="${r.id}" aria-label="Options for ${esc(r.name)}">⋯</button></div></li>`}).join('')}</ul>`;
+      return`<li class="book" style="--c:${CATC[r.cat]||CATC.other}"><i></i><div><b>${esc(r.name)}${r.where==='link'?'<span class="tag">index only</span>':r.where==='cases'?'<span class="tag">shared with MBBS Cases</span>':''}</b><span>${st}</span>${r.note?`<span class="warn"><br>${esc(r.note)}</span>`:''}${r.err?`<span class="warn"><br>${esc(r.err)}</span>`:''}${r.status==='ready'&&r.scanned?'<span class="warn"><br>Most pages have no readable text. Add it again with OCR turned on.</span>':''}</div><div class="acts">${r.status==='ready'?`<button class="btn ghost sm" data-open="${r.id}">Open</button>`:`<button class="btn ghost sm" data-resume="${r.id}">Continue</button>`}<button class="btn ghost sm" data-edit="${r.id}" aria-label="Options for ${esc(r.name)}">⋯</button></div></li>`}).join('')}</ul>`;
   }
   if(!books.length&&!pend.length)h+=`<p class="note">No PDFs in ${esc(cur)} yet. Choose the type above, then tap Add PDFs.</p>`;
   $('#shelf').innerHTML=h;
@@ -676,7 +684,7 @@ class Pane{
       this.rec=null;this.side.classList.remove('open');this.scr.innerHTML='<p class="msg">Opening…</p>';
       try{
         const file=await storedFile(rec);
-        if(!file){relinkFor={pane:this,rec,target,targets};this.scr.innerHTML=`<div class="relink"><h2 style="justify-content:center">Choose this PDF</h2><p>“${esc(rec.name)}” is saved as index only. Choose the file <b>${esc(rec.fname||rec.name+'.pdf')}</b> from Files to open it at the right place. You only need to do this once each time you open the app.</p><button class="btn wide relinkOne" type="button">Choose the PDF</button></div>`;return}
+        if(!file){relinkFor={pane:this,rec,target,targets};this.scr.innerHTML=`<div class="relink"><h2 style="justify-content:center">Choose this PDF</h2><p>“${esc(rec.name)}” ${rec.where==='cases'?'was shared with MBBS Cases, but that app no longer has it.':'is saved as index only.'} Choose the file <b>${esc(rec.fname||rec.name+'.pdf')}</b> from Files to open it at the right place. You only need to do this once each time you open the app.</p><button class="btn wide relinkOne" type="button">Choose the PDF</button></div>`;return}
         const doc=await getDoc(rec,file),B=await loadBook(rec);
         Object.assign(this,{rec,doc,B,hd:B?B.hd:null,zoom:1});this.layout();
       }catch(e){console.error(e);this.scr.innerHTML=`<p class="msg" style="color:var(--bad)">${esc(e.message||'Could not open this PDF')}</p>`;return}
@@ -1127,7 +1135,7 @@ let resumeFor=null;
 function matchFiles(files,only){
   let n=0;
   for(const f of files){
-    const cands=[...lib.values()].filter(r=>r.where==='link'&&(!only||r===only));
+    const cands=[...lib.values()].filter(r=>(r.where==='link'||r.where==='cases')&&(!only||r===only));
     let r=cands.find(r=>r.size===f.size&&baseName(r.fname||r.name)===baseName(f.name))||cands.find(r=>r.size===f.size)||(only&&files.length===1?only:null);
     if(r){mem.file.set(r.id,f);n++}
   }
@@ -1161,7 +1169,8 @@ const drop=$('#drop');
 drop.addEventListener('drop',e=>addFiles([...e.dataTransfer.files]));
 $('#shelf').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.id==='impYes'){importFromCases();render();return}
+  if(b.id==='impShare'){importFromCases('share');render();return}
+  if(b.id==='impYes'){importFromCases('copy');render();return}
   if(b.id==='impNo'){prefs.noImport=true;savePrefs();render();return}
   if(b.id==='relinkAll'){relinkFor=null;resumeFor=null;$('#relinkFile').click();return}
   if(b.dataset.dismiss){const i=failed.findIndex(j=>j.id===b.dataset.dismiss);if(i>=0)failed.splice(i,1);render();return}
