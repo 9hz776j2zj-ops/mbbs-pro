@@ -109,9 +109,9 @@ h2 .x{font:600 13px/1 system-ui,sans-serif;border:0;background:none;color:var(--
 .vw.night .pg_ canvas.ink{mix-blend-mode:screen}
 .vw.inking .scr{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .vw.inking.fing .scr{touch-action:none}
-.inkbar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px calc(max(2vw,8px) + var(--sar)) 6px calc(max(2vw,8px) + var(--sal));background:#1d232b;color:#eef2f7;border-bottom:1px solid #0006}
+.inkbar{display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:6px 14px;align-items:center;padding:6px calc(max(2vw,8px) + var(--sar)) 6px calc(max(2vw,8px) + var(--sal));background:#1d232b;color:#eef2f7;border-bottom:1px solid #0006}
 .inkbar[hidden]{display:none}
-.inkbar .ig{display:flex;gap:4px;align-items:center}
+.inkbar .ig{display:flex;gap:4px;align-items:center;flex:none}.inkbar::-webkit-scrollbar{display:none}
 .inkbar .ik{border:0;background:transparent;color:inherit;min-width:40px;min-height:40px;border-radius:10px;display:inline-grid;place-items:center;font:inherit;font-weight:600;padding:0 8px;cursor:pointer}
 .inkbar .ik[disabled]{opacity:.35}
 .inkbar .ik.on{background:#ffffff26;box-shadow:inset 0 0 0 1.5px #ffffff66}
@@ -121,7 +121,7 @@ h2 .x{font:600 13px/1 system-ui,sans-serif;border:0;background:none;color:var(--
 .inkbar .cl{min-width:30px;width:30px;min-height:30px;height:30px;border-radius:50%;padding:0;background:var(--c);box-shadow:inset 0 0 0 1px #fff5;position:relative}
 .inkbar .cl.on{background:var(--c);box-shadow:0 0 0 2px #1d232b,0 0 0 4px #fff}
 .inkbar .cust input{position:absolute;inset:0;opacity:0;width:100%;height:100%;border:0;padding:0;cursor:pointer}
-.inkbar .tg{font-size:13px;background:#ffffff12}
+.inkbar .tg{font-size:13px;background:#ffffff12;white-space:nowrap}
 .inkbar .done{background:var(--brand);color:var(--on);padding:0 14px}
 .pg_ .n{position:absolute;right:6px;bottom:4px;font-size:11px;color:#889}
 .band{position:absolute;left:0;right:0;background:#ffe14a70;mix-blend-mode:multiply;border-left:5px solid #e0b400;pointer-events:none;animation:pulse 1.6s ease-out 2}
@@ -213,6 +213,17 @@ a.hit{text-decoration:none;color:inherit}
 .tl.add{font-size:20px;font-weight:800;min-width:44px;padding:0 12px;background:#ffffffa0}
 .tl.arrb{opacity:.85}
 .vw.vtop{z-index:35}body.rtop .dlg{z-index:36}
+.recent{display:flex;gap:6px;align-items:center;overflow-x:auto;padding:4px 0 10px;scrollbar-width:none}
+.recent[hidden]{display:none}.recent .rl{flex:none;font-size:13px;font-weight:700;opacity:.8}
+.recent .rc{flex:none;border:1px solid color-mix(in srgb,var(--on) 25%,transparent);background:#ffffff8c;color:var(--on);border-radius:10px;padding:6px 10px;display:flex;flex-direction:column;align-items:flex-start;max-width:220px;min-height:44px;text-align:left}
+.recent .rc b{font-size:13px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.recent .rc small{font-size:11px;opacity:.75}
+.inkbar .ih{font-size:13px;opacity:.85;white-space:nowrap}
+ul.skv .x.tr{opacity:.5}ul.skv .x.tr.on{opacity:1}
+details.howto{margin:0 0 10px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--card)}details.howto summary{font-weight:600;cursor:pointer}details.howto ol{padding-left:20px;line-height:1.5}
+.quizb{max-width:900px;margin:0 auto;padding:12px}
+.qimg{background:#111;border-radius:14px;display:grid;place-items:center;min-height:240px;overflow:hidden}.qimg img{max-width:100%;max-height:62vh;object-fit:contain;display:block}
+.qans{text-align:center;padding:14px 0}.qans .qa{font-size:22px;display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;margin:6px 0}
+.qend{text-align:center;padding:40px 10px}
 .ov.iv{z-index:32;background:#111}.ov.iv .ovbar{background:var(--bg)}
 .ov.iv .ovbar h2{font-size:16px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ivs{flex:1;overflow:auto;display:flex;-webkit-overflow-scrolling:touch}
@@ -256,7 +267,7 @@ a.hit{text-decoration:none;color:inherit}
 .sbtns{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
 .sbtns button{flex:none;border:0;border-radius:9px;min-height:44px;padding:0 12px;font-weight:700;background:var(--brand);color:var(--on)}
 .sbtns [data-s=x]{background:var(--line);color:var(--ink)}
-.toast{position:fixed;left:50%;bottom:calc(24px + var(--sab));transform:translateX(-50%);background:var(--on);color:#fff;padding:10px 16px;border-radius:10px;z-index:40;font-size:14px;max-width:90vw;box-shadow:0 6px 20px #0005}
+.toast{pointer-events:none;position:fixed;left:50%;bottom:calc(24px + var(--sab));transform:translateX(-50%);background:var(--on);color:#fff;padding:10px 16px;border-radius:10px;z-index:40;font-size:14px;max-width:90vw;box-shadow:0 6px 20px #0005}
 /* study and summary overlays */
 .ov{position:fixed;inset:0;background:var(--bg);z-index:22;display:none;flex-direction:column}
 .ov.open{display:flex}
@@ -337,8 +348,9 @@ details.vq .ans{padding:10px 14px;border-left:4px solid var(--hl);margin:10px 14
     </div>
     <button type="button" class="mic" id="mic" aria-label="Search by voice" hidden><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z"/></svg></button>
   </form>
-  <div class="tools"><button type="button" class="tl add" id="toolAdd" aria-label="Make a new folder button">+</button><button type="button" class="tl" id="figBtn" aria-pressed="false">Figures and spotters</button><button type="button" class="tl" id="ospeBtn">OSPE skills</button><button type="button" class="tl" id="studyBtn">My study: notes, cases, viva, proforma</button><button type="button" class="tl" id="reviseBtn">Flashcards</button><button type="button" class="tl arrb" id="toolArr" aria-label="Arrange buttons">⇄ Arrange</button></div>
+  <div class="tools"><button type="button" class="tl add" id="toolAdd" aria-label="Make a new folder button">+</button><button type="button" class="tl" id="figBtn" aria-pressed="false">Figures and spotters</button><button type="button" class="tl" id="ospeBtn">OSPE skills</button><button type="button" class="tl" id="studyBtn">My study: notes, cases, viva, proforma</button><button type="button" class="tl" id="reviseBtn">Flashcards</button><button type="button" class="tl" id="quizBtn">🧩 Spotter quiz</button><button type="button" class="tl arrb" id="toolArr" aria-label="Arrange buttons">⇄ Arrange</button></div>
   <div class="status" id="status">Opening your library…</div>
+  <div class="recent" id="recent" hidden></div>
   <nav class="tabs" id="tabs" role="tablist" aria-label="Subjects"></nav>
 </header>
 
@@ -370,6 +382,7 @@ details.vq .ans{padding:10px 14px;border-left:4px solid var(--hl);margin:10px 14
     <button id="vClose" aria-label="Close reader">✕ Close</button>
     <span class="sp"></span>
     <button id="vInk" aria-pressed="false">✏️ Write</button>
+    <button id="vShare">⤴ Share PDF</button>
     <button id="vAddPg" hidden>+ Add pages</button>
     <button id="vCompare" aria-pressed="false">Compare</button>
     <button id="vNight">Day</button>
@@ -405,6 +418,10 @@ details.vq .ans{padding:10px 14px;border-left:4px solid var(--hl);margin:10px 14
 <div class="ov" id="sum" role="dialog" aria-modal="true" aria-label="Case summary">
   <div class="ovbar noprint"><h2>Case summary</h2><span class="sp"></span><button class="btn ghost sm" id="sumCopy" type="button">Copy</button><button class="btn ghost sm" id="sumShare" type="button">Share</button><button class="btn ghost sm" id="sumPrint" type="button">Print / PDF</button><button class="btn ghost sm" id="sumClose" type="button">✕ Close</button></div>
   <div class="ovin"><article id="sumBody" class="sumb"></article></div>
+</div>
+<div class="ov" id="quiz" role="dialog" aria-modal="true" aria-label="Spotter quiz">
+  <div class="ovbar"><h2>🧩 Spotter quiz</h2><span class="pill" id="quizScore"></span><button class="btn ghost sm" id="quizClose" type="button">✕ Close</button></div>
+  <div class="ovin"><div id="quizBody" class="quizb"></div></div>
 </div>
 <div class="ov" id="viva" role="dialog" aria-modal="true" aria-label="Viva and OSPE">
   <div class="ovbar"><h2>Viva &amp; OSPE</h2><button class="btn ghost sm" id="vivaClose" type="button">✕ Close</button></div>

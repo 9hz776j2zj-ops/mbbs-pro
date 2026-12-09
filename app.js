@@ -173,7 +173,7 @@ async function removeBook(id){
   for(const s of['meta','file','heads','inv'])try{await tx(s,'readwrite',o=>o.delete(id))}catch(e){}
   if(OPFS)try{await OPFS.removeEntry(id+'.pdf')}catch(e){}
   if(panes.some(p=>p.rec&&p.rec.id===id))closeReader();
-  inkData.delete(id);tx('kv','readwrite',o=>o.delete('ink:'+id)).catch(()=>{});
+  inkDrop(id);
   for(const m of[...marks.values()])if(m.bid===id){marks.delete(m.id);tx('marks','readwrite',o=>o.delete(m.id)).catch(()=>{})}
   render();setStatus();runSearch();
 }
@@ -482,6 +482,8 @@ async function init(){
   try{const u=await tx('kv','readonly',o=>o.get('ui'));if(u)ui=Object.assign({boxes:[],order:null},u)}catch(e){}
   try{const a=await tx('kv','readonly',o=>o.get('att'));if(a&&typeof a==='object')att=a}catch(e){}
   try{const y=await tx('kv','readonly',o=>o.get('ytl'));if(Array.isArray(y))ytl=y}catch(e){}
+  try{const r=await tx('kv','readonly',o=>o.get('recent'));if(Array.isArray(r))recent=r}catch(e){}
+  try{const r=await tx('kv','readonly',o=>o.get('inklb'));if(Array.isArray(r))inkLb=r}catch(e){}
   try{const c=await tx('kv','readonly',o=>o.get('clin'));if(c)clin=Object.assign({skills:{},pf:{},my:[],vids:{},ovr:{}},c)}catch(e){}
   if(!subjects.includes(cur))cur=subjects[0]||'Medicine';
   renderTools();render();setStatus();
@@ -500,7 +502,7 @@ async function setStatus(){
 /* ================= render ================= */
 function dueCount(){const now=Date.now();let n=0;for(const m of marks.values())if(m.card&&m.card.due<=now)n++;return n}
 function paintTools(){const n=dueCount();$('#reviseBtn').textContent=n?`Revise flashcards (${n} due)`:'Flashcards';$('#figBtn').setAttribute('aria-pressed',figMode)}
-function render(){
+function render(){try{paintRecent()}catch(e){}
   const all=[...lib.values()];
   $('#tabs').innerHTML=subjects.map(s=>{const n=all.filter(r=>r.subject===s).length;return`<button class="tab" role="tab" style="--c:${colorOf(s)}" aria-selected="${s===cur}" data-s="${esc(s)}">${esc(s)}${n?` <small>${n}</small>`:''}</button>`}).join('')+`<button class="tab add" id="addSubj" type="button">+ Subject</button>`;
   const books=all.filter(r=>r.subject===cur&&!r.nf);
@@ -624,12 +626,14 @@ function paintResults(){
   if(cats.size>1||nP)h+=`<div class="filters" role="group" aria-label="Filter results">${[['all','All',topics.length+lines.length],...CATS.filter(c=>cats.has(c.k)).map(c=>[c.k,c.n,cats.get(c.k)]),...(nP?[['pyq','Asked in exams',nP]]:[])].map(([k,n,c])=>`<button type="button" data-f="${k}" aria-pressed="${catFilter===k}">${n} (${c})</button>`).join('')}</div>`;
   if(T.length)h+=`<div class="sect"><h3><span>Topic</span><small>chapters and headings, best first</small></h3>${T.slice(0,showTopics).map((x,i)=>`<button class="hit${i===0?' best':''}" data-t="${i}"><span class="t">${hl(x.h.t)}</span><span class="pg">p. ${x.h.p} →</span><span class="c">${meta(x)}${x.h.ctx?' · in '+esc(x.h.ctx):''} ${yearsTag(x.pyq)}</span></button>`).join('')}${T.length>showTopics?`<button class="more" data-moret>Show ${Math.min(20,T.length-showTopics)} more headings</button>`:''}</div>`;
   if(M.length)h+=`<div class="sect"><h3><span>Your highlights and notes</span><small>${M.length}</small></h3>${M.slice(0,8).map((m,i)=>{const r=lib.get(m.bid);return`<button class="hit ln" data-m="${i}"><span class="t"><i class="sw ${esc(m.color||'none')}"></i>${hl(m.kind==='page'?'Bookmarked page':m.text)}${m.note?`<br><em>${hl(m.note)}</em>`:''}</span><span class="pg">p. ${m.p} →</span><span class="c"><b>${esc(r?r.name:'')}</b> ${yearsTag(m.pyq)}</span></button>`}).join('')}</div>`;
-  const Y=fig?[]:matchYt(Q);
-  if(Y.length)h+=`<div class="sect"><h3><span>Your YouTube lectures</span><small>${Y.length}</small></h3>${Y.slice(0,6).map(y=>`<a class="hit" href="${esc(y.url)}" target="_blank" rel="noopener"><span class="t">▶ ${hl(y.title)}${y.note?`<br><em>${esc(y.note)}</em>`:''}</span><span class="pg">Watch →</span><span class="c">${y.watched?'Watched ✓':'To watch'}${scopeAll?' · '+esc(y.subject):''}</span></a>`).join('')}</div>`;
+  const Y=fig?[]:matchYt(Q),IL=fig?[]:matchInkLb(Q),SV=fig?[]:matchSkVid(Q);lastResults.IL=IL;
+  if(IL.length)h+=`<div class="sect"><h3><span>Your handwritten notes</span><small>${IL.length}</small></h3>${IL.slice(0,8).map((x,i)=>`<button class="hit ln" data-il="${i}"><span class="t">✏️ ${hl(x.t)}</span><span class="pg">p. ${x.p} →</span><span class="c"><b>${x.kind==='att'?'📎 ':''}${esc(x.name)}</b>${scopeAll?' · '+esc(x.subject):''}</span></button>`).join('')}</div>`;
+  if(Y.length)h+=`<div class="sect"><h3><span>Your YouTube lectures</span><small>${Y.length}</small></h3>${Y.slice(0,6).map(y=>`<a class="hit" href="${esc(y.url)}" target="_blank" rel="noopener"><span class="t">▶ ${hl(y.title)}${y.note?`<br><em>${esc(y.note)}</em>`:''}${y.tr?`<br><em>${hl(trSnippet(y.tr,Q))}</em>`:''}</span><span class="pg">Watch →</span><span class="c">${y.watched?'Watched ✓':'To watch'}${scopeAll?' · '+esc(y.subject):''}</span></a>`).join('')}</div>`;
+  if(SV.length)h+=`<div class="sect"><h3><span>Your OSPE skill videos</span><small>${SV.length}</small></h3>${SV.slice(0,6).map(({v,k})=>`<a class="hit" href="${esc(v.u)}" target="_blank" rel="noopener"><span class="t">▶ ${hl(v.t||'YouTube video')}${v.tr?`<br><em>${hl(trSnippet(v.tr,Q))}</em>`:''}</span><span class="pg">Watch →</span><span class="c">${esc(k.n)}</span></a>`).join('')}</div>`;
   if(L.length&&fig)h+=`<div class="figs">${L.slice(0,showLines).map((x,i)=>`<button class="fig" data-l="${i}"><canvas data-th="${i}" width="10" height="10"></canvas><span class="t">${hl(x.text)}</span><span class="c">${meta(x)} · p. ${x.p} ${yearsTag(x.pyq)}</span></button>`).join('')}</div>${L.length>showLines?`<button class="more" data-morel style="border:1px solid var(--line);border-radius:12px">Show more figures</button>`:''}`;
   else if(L.length){const ex=L.filter(x=>x.exact).length;
     h+=`<div class="sect"><h3><span>${T.length?'Facts and mentions':'Where it is written'}</span><small>${ex?`${ex} line${ex>1?'s':''} with all your words`:'no line has every word; closest lines'}</small></h3>${L.slice(0,showLines).map((x,i)=>`<button class="hit ln" data-l="${i}"><span class="t">${hl(x.text)}</span><span class="pg">p. ${x.p} →</span><span class="c">${meta(x)}${x.miss.length?` · missing: ${x.miss.map(esc).join(', ')}`:''} ${yearsTag(x.pyq)}</span></button>`).join('')}${L.length>showLines?`<button class="more" data-morel>Show ${Math.min(30,L.length-showLines)} more lines</button>`:''}</div>`}
-  if(!T.length&&!L.length&&!M.length&&!Y.length)h+=`<div class="empty"><b>${fig?'No figures found':'Nothing found'} for “${esc(q)}” in ${nBooks} book${nBooks===1?'':'s'}.</b><br>${fig?'Figures are found from their captions (Fig., X-ray, Photograph, Specimen…). Try a shorter topic, or turn Figures off to search the text.':'Check the spelling, try fewer words, or switch to All subjects.'}</div>`;
+  if(!T.length&&!L.length&&!M.length&&!Y.length&&!IL.length&&!SV.length)h+=`<div class="empty"><b>${fig?'No figures found':'Nothing found'} for “${esc(q)}” in ${nBooks} book${nBooks===1?'':'s'}.</b><br>${fig?'Figures are found from their captions (Fig., X-ray, Photograph, Specimen…). Try a shorter topic, or turn Figures off to search the text.':'Check the spelling, try fewer words, or switch to All subjects.'}</div>`;
   $('#results').innerHTML=h;
   if(fig)paintThumbs();
 }
@@ -667,6 +671,7 @@ function removePane(p){const i=panes.indexOf(p);if(i<0)return;p.destroy();panes.
 function closeReader(fromPop){
   if(!$('#vw').classList.contains('open'))return;
   stopSpeak();hideSel();if(inkOn)setInk(false);
+  for(const pn of panes)if(pn.rec&&pn.pages.length)recentPage(pn.rec,pn.curPage());
   $('#vw').classList.remove('open');document.body.style.overflow='';
   while(panes.length>1)removePane(panes[panes.length-1]);
   relinkFor=null;
@@ -677,7 +682,7 @@ function closeReader(fromPop){
   if(afterReader){const f=afterReader;afterReader=null;f()}
 }
 async function openBook(rec,target,targets,pane){
-  openReader();pane=pane||panes[0];setActive(pane);$('#vAddPg').hidden=!canEdit(rec);await pane.open(rec,target,targets);
+  openReader();pane=pane||panes[0];setActive(pane);$('#vAddPg').hidden=!canEdit(rec);recentAdd(rec,target&&target.p);await pane.open(rec,target,targets);
 }
 class Pane{
   constructor(){
@@ -1116,6 +1121,7 @@ async function restore(file){
       const o=JSON.parse(line,dec);
       if(!head){if(o.app!=='mbbs-clinical-pro')throw new Error('This is not a backup from MBBS Clinical Pro.');head=o;kind=o.kind;continue}
       let{s,k,v}=o;
+      if(s==='kv'&&k==='inklb'&&Array.isArray(v)){pendingInk.push(['#lb',v]);continue}
       if(s==='kv'&&String(k).startsWith('ink:')){pendingInk.push([String(k).slice(4),v]);continue}
       if(s==='kv'){if(k==='subjects'&&Array.isArray(v)){for(const x of v)if(!subjects.includes(x))subjects.push(x);await saveSubjects()}if(k==='ui'&&v&&Array.isArray(v.boxes)){for(const b of v.boxes)if(!ui.boxes.some(x=>x.k===b.k))ui.boxes.push(b);if(!ui.order&&v.order)ui.order=v.order;saveUi();renderTools()}if(k==='ytl'&&Array.isArray(v)){for(const y of v)if(!ytl.some(x=>x.id===y.id))ytl.push(y);await saveYt()}if(k==='notes'&&v&&Array.isArray(v.folders)){for(const f of v.folders)if(!nfFolder(f.id))notes.folders.push(f);await saveNotes()}if(k==='clin'&&v){Object.assign(clin.skills,v.skills||{});for(const x of v.my||[])if(!clin.my.some(y=>y.id===x.id))clin.my.push(x);for(const[sk,L]of Object.entries(v.vids||{})){const h=clin.vids[sk]||(clin.vids[sk]=[]);for(const x of L)if(!h.some(y=>y.u===x.u))h.push(x)}for(const[sk,o]of Object.entries(v.ovr||{}))if(!clin.ovr[sk])clin.ovr[sk]=o;for(const[pk,pv]of Object.entries(v.pf||{}))clin.pf[pk]=pv;await saveClin()}continue}
       if(s==='meta'){
@@ -1132,7 +1138,7 @@ async function restore(file){
       if(++n%100===0){await flush();m.textContent=`Restoring… ${n} items`;await tick()}
     }
     await flush();await saveSubjects();
-    for(const[ob,v]of pendingInk){const bid=idMap.get(ob)||ob;if(!lib.has(bid)||!v||!v.p)continue;const cur=await inkLoad(bid);for(const[pg,L]of Object.entries(v.p)){const have=cur.p[pg]||(cur.p[pg]=[]);for(const st of L)if(!have.some(x=>x.i===st.i))have.push(st)}await tx('kv','readwrite',o=>o.put(cur,'ink:'+bid)).catch(()=>{})}
+    for(const[ob,v]of pendingInk){if(ob==='#lb'){for(const x of v){x.id=idMap.get(x.id)||x.id;if(!inkLb.some(y=>y.id===x.id&&y.p===x.p))inkLb.push(x)}await saveInkLb();continue}const bid=idMap.get(ob)||ob;if(!lib.has(bid)||!v||!v.p)continue;const cur=await inkLoad(bid);for(const[pg,L]of Object.entries(v.p)){const have=cur.p[pg]||(cur.p[pg]=[]);for(const st of L)if(!have.some(x=>x.i===st.i))have.push(st)}await tx('kv','readwrite',o=>o.put(cur,'ink:'+bid)).catch(()=>{})}
     bookCache.clear();chunkCache.clear();
     m.textContent=`Restored ${kind==='full'?books+' books, ':''}${marks.size} marks and ${tracker.size} topics in total.`;
     render();setStatus();paintTools();
@@ -1312,7 +1318,7 @@ async function openAttach(f,o){
   mem.file.delete(f.id);
   try{const pf=await storedFile(rec);if(!pf){toast('This file is missing. Add it again.');return}}catch(e){console.error(e);toast('Could not open '+f.name);return}
   $('#dlg').classList.remove('open');afterReader=o.back||null;$('#vw').classList.add('vtop');document.body.classList.add('rtop');
-  await openBook(rec,{p:1,y:0});
+  await openBook(rec,{p:o.p||1,y:0});
   if(o.write&&!inkOn)setInk(true);else if(!inkOn)toast('Tap ✏️ Write to write or highlight on it');
 }
 async function nfOpenFile(f,back){
@@ -1433,7 +1439,7 @@ function ytHtml(){
   let h=`<form class="ytadd" id="ytAdd"><label class="lbl" for="ytUrl">Add an important lecture to ${esc(cur)}: in YouTube tap Share › Copy link, then paste it here</label><input id="ytUrl" placeholder="Paste the YouTube link" autocomplete="off" inputmode="url"><input id="ytTitle" placeholder="Title or topic (optional), e.g. Inguinal hernia examination" autocomplete="off"><button class="btn sm" type="submit">Add link</button></form>`;
   if(!all.length)return h+`<div class="empty" style="margin-top:12px"><b>No lecture links yet.</b><br>Save the YouTube lectures you want to watch or revise. They also show up when you search that topic.</div>`;
   h+=`<div class="filters" style="margin-top:12px">${[['all',`All (${all.length})`],['t',`To watch (${all.length-nW})`],['w',`Watched (${nW})`]].map(([k,n])=>`<button type="button" data-ytf="${k}" aria-pressed="${ytFilter===k}">${n}</button>`).join('')}</div>`;
-  h+=`<ul class="ytl">${list.map(y=>{const id=ytIdOf(y.url);return`<li class="${y.watched?'w':''}"><a class="ytlink" href="${esc(y.url)}" target="_blank" rel="noopener">${id?`<img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy">`:'<span class="ytph">▶</span>'}<span><b>${esc(y.title)}</b><small>${stScope==='all'?esc(y.subject)+' · ':''}${y.note?esc(y.note):''}${y.watched?' ✓ watched':''}</small></span></a><div class="ytbtns"><button type="button" class="btn ghost sm" data-ytw="${y.id}">${y.watched?'Watched ✓':'Mark watched'}</button>${attChip('y:'+y.id,y.title)}<button type="button" class="dots" data-yte="${y.id}" aria-label="Edit">⋯</button></div></li>`}).join('')}</ul>`;
+  h+=`<ul class="ytl">${list.map(y=>{const id=ytIdOf(y.url);return`<li class="${y.watched?'w':''}"><a class="ytlink" href="${esc(y.url)}" target="_blank" rel="noopener">${id?`<img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy">`:'<span class="ytph">▶</span>'}<span><b>${esc(y.title)}</b><small>${stScope==='all'?esc(y.subject)+' · ':''}${y.note?esc(y.note):''}${y.watched?' ✓ watched':''}</small></span></a><div class="ytbtns"><button type="button" class="btn ghost sm" data-ytw="${y.id}">${y.watched?'Watched ✓':'Mark watched'}</button><button type="button" class="btn ghost sm" data-yttr="${y.id}">📝 Transcript${y.tr?' ✓':''}</button>${attChip('y:'+y.id,y.title)}<button type="button" class="dots" data-yte="${y.id}" aria-label="Edit">⋯</button></div></li>`}).join('')}</ul>`;
   return h;
 }
 function ytEdit(y){
@@ -1441,11 +1447,12 @@ function ytEdit(y){
     ()=>{const t=$('#yT').value.trim(),u=firstUrl($('#yU').value);if(!t||!u)return false;y.title=t;y.url=u;y.subject=$('#yS').value;y.note=$('#yN').value.trim();saveYt();paintStudy();if(lastResults)paintResults()},
     ()=>{ytl=ytl.filter(x=>x!==y);saveYt();attDrop('y:'+y.id);paintStudy();if(lastResults)paintResults()});
 }
-function matchYt(Q){const out=[];for(const y of ytl){if(!(scopeAll||y.subject===cur))continue;const S=' '+toks(y.title+' '+(y.note||'')).join(' ')+' ';if(Q.slots.every(s=>slotIn(S,s)))out.push(y)}return out}
+function matchYt(Q){const out=[];for(const y of ytl){if(!(scopeAll||y.subject===cur))continue;const S=' '+toks(y.title+' '+(y.note||'')+' '+(y.tr||'')).join(' ')+' ';if(Q.slots.every(s=>slotIn(S,s)))out.push(y)}return out}
 $('#stBody').addEventListener('click',e=>{
   const t=e.target;
   const f=t.closest('[data-ytf]');if(f){ytFilter=f.dataset.ytf;paintStudy();return}
   const w=t.closest('[data-ytw]');if(w){const y=ytl.find(x=>x.id===w.dataset.ytw);if(y){y.watched=!y.watched;saveYt();paintStudy()}return}
+  const tr=t.closest('[data-yttr]');if(tr){const y=ytl.find(x=>x.id===tr.dataset.yttr);if(y)transcriptDialog(y.title,y.url,y.tr,v=>{y.tr=v;saveYt();paintStudy()});return}
   const ed=t.closest('[data-yte]');if(ed){const y=ytl.find(x=>x.id===ed.dataset.yte);if(y)ytEdit(y);return}
 });
 $('#stBody').addEventListener('submit',async e=>{if(e.target.id!=='ytAdd')return;e.preventDefault();
@@ -1461,8 +1468,8 @@ let ui={boxes:[],order:null};
 const saveUi=()=>tx('kv','readwrite',s=>s.put(ui,'ui')).catch(()=>{});
 const boxList=()=>[{k:'lect',n:'Lecture PDFs'},{k:'other',n:'Other PDFs'},...ui.boxes];
 const boxName=k=>(boxList().find(b=>b.k===k)||{n:'Folder'}).n;
-const TOOL_STATIC={fig:'#figBtn',ospe:'#ospeBtn',study:'#studyBtn',revise:'#reviseBtn'};
-const TOOL_NAME={fig:'Figures and spotters',ospe:'OSPE skills',study:'My study',revise:'Flashcards'};
+const TOOL_STATIC={fig:'#figBtn',ospe:'#ospeBtn',study:'#studyBtn',revise:'#reviseBtn',quiz:'#quizBtn'};
+const TOOL_NAME={fig:'Figures and spotters',ospe:'OSPE skills',study:'My study',revise:'Flashcards',quiz:'Spotter quiz'};
 function toolOrder(){
   const all=[...boxList().map(b=>'box:'+b.k),...Object.keys(TOOL_STATIC)];
   const o=(ui.order||[]).filter(x=>all.includes(x));
@@ -1627,6 +1634,7 @@ $('#results').addEventListener('click',e=>{
   if(e.target.closest('#sumBtn')){openSummary();return}
   if(e.target.closest('#vivaBtn')){openViva();return}
   if(e.target.closest('#trackBtn')){const q=lastResults.q;const t={id:'t'+uid(),subject:cur,name:q.charAt(0).toUpperCase()+q.slice(1),status:0,pyq:[],created:Date.now(),last:0};saveTopic(t);lastResults.trk.push(t);paintResults();toast('Added to your case tracker');return}
+  const ib=e.target.closest('[data-il]');if(ib){const x=(lastResults.IL||[])[+ib.dataset.il];if(x)openRecent(x.kind,x.id,x.p);return}
   const mb=e.target.closest('[data-m]');if(mb){const m=lastResults.M[+mb.dataset.m];const r=m&&lib.get(m.bid);if(r)openBook(r,{p:m.p,y:m.y,hg:m.hg||20,band:m.kind!=='page'});return}
   const b=e.target.closest('.hit,.fig');if(!b||!lastResults)return;
   const x=b.dataset.t!=null?lastResults.T[+b.dataset.t]:lastResults.L[+b.dataset.l];if(!x)return;
@@ -1701,7 +1709,7 @@ function skillsFor(q){
 }
 function skillCard(k,open){
   const done=clin.skills[k.id],vids=(clin.vids&&clin.vids[k.id])||[];
-  const vh=vids.length?`<ul class="skv">${vids.map((v,i)=>{const id=ytIdOf(v.u);return`<li><a href="${esc(v.u)}" target="_blank" rel="noopener">${id?`<img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy">`:'<span class="ytph">▶</span>'}<span>${esc(v.t||'YouTube video')}</span></a><button type="button" class="x" data-skvdel="${k.id}:${i}" aria-label="Remove this video">✕</button></li>`}).join('')}</ul>`:'';
+  const vh=vids.length?`<ul class="skv">${vids.map((v,i)=>{const id=ytIdOf(v.u);return`<li><a href="${esc(v.u)}" target="_blank" rel="noopener">${id?`<img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy">`:'<span class="ytph">▶</span>'}<span>${esc(v.t||'YouTube video')}</span></a><button type="button" class="x tr${v.tr?' on':''}" data-sktr="${k.id}:${i}" aria-label="Transcript" title="Transcript">📝</button><button type="button" class="x" data-skvdel="${k.id}:${i}" aria-label="Remove this video">✕</button></li>`}).join('')}</ul>`:'';
   return`<details class="sk" data-skid="${k.id}"${open?' open':''}><summary><span>${esc(k.n)}</span><small>${esc(skSysName(k.sys))}${k.mine?' · added by you':k.edited?' · your steps':''}${vids.length?` · ▶ ${vids.length} video${vids.length>1?'s':''}`:''}${done?' · <b class="ok">Practised ✓</b>':''}</small></summary><ol>${k.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>${vh}<div class="row" style="justify-content:flex-start"><button class="btn ghost sm" type="button" data-skfind="${esc(k.n)}">Find in my books</button>${ytLink(k.n+' demonstration','Search videos')}<button class="btn ghost sm" type="button" data-skyt="${k.id}">▶ + YouTube link</button>${attChip('sk:'+k.id,k.n)}<button class="btn ghost sm" type="button" data-skedit="${k.id}">✎ Edit</button><button class="btn ${done?'ghost ':''}sm" type="button" data-skdone="${k.id}">${done?'Practised ✓':'Mark as practised'}</button></div>${attThumbs('sk:'+k.id)}</details>`;
 }
 let stSkSys='all',stPf=null;
@@ -1820,6 +1828,7 @@ function clinClick(e){
   if(t.closest('[data-skadd]')){skEdit(null);return true}
   const se=t.closest('[data-skedit]');if(se){const k=skById(se.dataset.skedit);if(k)skEdit(k,se);return true}
   const sy=t.closest('[data-skyt]');if(sy){skAddVid(sy.dataset.skyt,sy);return true}
+  const st=t.closest('[data-sktr]');if(st){const[id,i]=st.dataset.sktr.split(':');const v=(clin.vids[id]||[])[+i];if(v)transcriptDialog(v.t||'YouTube video',v.u,v.tr,x=>{v.tr=x;saveClin();skRefresh(st,id)});return true}
   const sv=t.closest('[data-skvdel]');if(sv){const[id,i]=sv.dataset.skvdel.split(':');const L=clin.vids[id];if(L){const v=L[+i];dialog(`<h2>Remove this video?</h2><p>${esc(v&&v.t||'')}</p><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Remove</button></div>`,()=>{L.splice(+i,1);if(!L.length)delete clin.vids[id];saveClin();skRefresh(sv,id)})}return true}
   if(t.closest('[data-allsk]')){closeViva();stSkSys='all';openStudy('skills');return true}
   const po=t.closest('[data-pfopen]');if(po){closeViva();stPf=po.dataset.pfopen;openStudy('proforma');return true}
@@ -1858,7 +1867,7 @@ function askSubject(){dialog(`<h2>Add a subject</h2><label for="ns">Subject name
 const INK_PEN=['#111111','#1f4fd1','#d1262b','#138a43','#7b3fc4','#e07a10'],INK_HL=['#ffe14a','#7ee08a','#ff8fc8','#7cc7ff','#ffb35c','#c9a7ff'];
 const INK_SZ={pen:[0.2,0.35,0.55,0.8,1.2,2],hl:[4,7,11,16],er:[3,8,16]};
 const ink=Object.assign({tool:'pen',pc:INK_PEN[0],ps:1,hc:INK_HL[0],hs:1,es:1,straight:true,hlOnly:false,pencil:true},prefs.ink||{});
-const inkDrop=id=>{inkData.delete(id);tx('kv','readwrite',o=>o.delete('ink:'+id)).catch(()=>{})};
+const inkDrop=id=>{inkData.delete(id);if(inkLb.some(x=>x.id===id)){inkLb=inkLb.filter(x=>x.id!==id);saveInkLb()}tx('kv','readwrite',o=>o.delete('ink:'+id)).catch(()=>{})};
 const saveInkPrefs=()=>{prefs.ink=ink;savePrefs()};
 let inkOn=false,inkUndo=[],inkRedo=[];
 const inkData=new Map(),inkTimers=new Map();
@@ -1878,10 +1887,14 @@ function drawStroke(g,s,k){
 function inkPaint(pane,d,extra){
   if(!pane.rec||!d)return;const p=+d.dataset.p,pdf=d.querySelector('canvas:not(.ink)');if(!pdf)return;
   let c=d.querySelector('canvas.ink');const list=(inkData.get(pane.rec.id)||{p:{}}).p[p]||[];
-  if(!c){if(!list.length&&!extra)return;c=document.createElement('canvas');c.className='ink';pdf.after(c)}
+  if(!c){if(!list.length&&!extra&&!(lsel&&lsel.pane===pane&&lsel.p===p))return;c=document.createElement('canvas');c.className='ink';pdf.after(c)}
   if(c.width!==pdf.width||c.height!==pdf.height){c.width=pdf.width;c.height=pdf.height}
   const g=c.getContext('2d'),k=pane.scale*(pdf.width/(parseFloat(d.style.width)||pdf.width));g.clearRect(0,0,c.width,c.height);
-  for(const s of list)drawStroke(g,s,k);
+  const sel=lsel&&lsel.pane===pane&&lsel.p===p?lsel:null,tf=extra&&extra.tf;
+  for(const s of list){if(tf&&tf.skip.has(s))continue;drawStroke(g,s,k)}
+  if(tf){for(const s of tf.items)drawStroke(g,s,k);drawSelBox(g,k,tf.box,true)}
+  else if(sel)drawSelBox(g,k,sel.box,true);
+  if(extra&&extra.poly&&extra.poly.length>2){g.save();g.setLineDash([5,4]);g.strokeStyle='#2f6db3';g.lineWidth=1.5;g.beginPath();g.moveTo(extra.poly[0]*k,extra.poly[1]*k);for(let i=2;i<extra.poly.length;i+=2)g.lineTo(extra.poly[i]*k,extra.poly[i+1]*k);g.stroke();g.restore()}
   if(extra&&extra.pts)drawStroke(g,extra,k);
   if(extra&&extra.ring){g.strokeStyle='#888';g.lineWidth=1;g.beginPath();g.arc(extra.ring[0]*k,extra.ring[1]*k,extra.ring[2]*k,0,7);g.stroke()}
 }
@@ -1893,7 +1906,8 @@ function inkable(pane){
   const kill=e=>{if(!inkOn)return;if(penDown||cur||[...e.changedTouches].some(t=>t.touchType==='stylus'))e.preventDefault()};
   s.addEventListener('touchstart',kill,{passive:false});s.addEventListener('touchmove',kill,{passive:false});
   const at=e=>{const r=cur.r;return[(e.clientX-r.left)/pane.scale,(e.clientY-r.top)/pane.scale]};
-  const frame=()=>{if(!cur||cur.raf)return;cur.raf=requestAnimationFrame(()=>{if(!cur)return;cur.raf=0;inkPaint(pane,cur.d,cur.tool==='er'?{ring:cur.ring}:cur.s)})};
+  const lassoX=()=>{const c=cur;if(c.mode==='loop')return{poly:c.poly};const b=lsel.box,k=c.mode==='scale'?c.k:1,dx=c.mode==='move'?c.dx:0,dy=c.mode==='move'?c.dy:0;return{tf:{skip:new Set(lsel.items),items:lsel.items.map(s=>xform(s,b[0],b[1],k,dx,dy)),box:[b[0]+dx,b[1]+dy,b[0]+(b[2]-b[0])*k+dx,b[1]+(b[3]-b[1])*k+dy]}}};
+  const frame=()=>{if(!cur||cur.raf)return;cur.raf=requestAnimationFrame(()=>{if(!cur)return;cur.raf=0;inkPaint(pane,cur.d,cur.tool==='er'?{ring:cur.ring}:cur.tool==='lasso'?lassoX():cur.s)})};
   const erase=(x,y)=>{const L=inkPage(pane.rec.id,cur.p),r=INK_SZ.er[ink.es]||8;cur.ring=[x,y,r];for(let i=L.length-1;i>=0;i--){const st=L[i];if(ink.hlOnly&&st.t!=='hl')continue;if(strokeHit(st,x,y,r)){L.splice(i,1);cur.del.push(st)}}};
   s.addEventListener('pointerdown',e=>{
     if(!inkOn||!pane.rec||(e.pointerType==='mouse'&&e.button!==0))return;
@@ -1904,6 +1918,12 @@ function inkable(pane){
     const p=+d.dataset.p;cur={id:e.pointerId,d,p,r:d.getBoundingClientRect(),tool:ink.tool,isPen,del:[],t0:Date.now()};
     const[x,y]=at(e),pr=isPen?(e.pressure||0.5):0.5;
     if(ink.tool==='er'){erase(x,y);frame();return}
+    if(ink.tool==='lasso'){
+      const h=10/pane.scale,pad=4/pane.scale;
+      if(lsel&&lsel.pane===pane&&lsel.p===p){const b=lsel.box;
+        if(Math.hypot(x-(b[2]+pad),y-(b[3]+pad))<h*1.8){cur.mode='scale';cur.x0=x;cur.y0=y;cur.k=1;frame();return}
+        if(x>=b[0]-pad-h&&x<=b[2]+pad+h&&y>=b[1]-pad-h&&y<=b[3]+pad+h){cur.mode='move';cur.x0=x;cur.y0=y;cur.dx=0;cur.dy=0;frame();return}}
+      if(lsel)lselClear();cur.mode='loop';cur.poly=[x,y];frame();return}
     cur.s=ink.tool==='hl'?{i:uid(),t:'hl',c:ink.hc,w:INK_SZ.hl[ink.hs]||7,sq:ink.straight?1:0,pts:[x,y,pr]}:{i:uid(),t:'pen',c:ink.pc,w:INK_SZ.pen[ink.ps]||0.55,pts:[x,y,pr]};
     frame();
   });
@@ -1912,6 +1932,7 @@ function inkable(pane){
     const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];if(!evs.length)evs.push(e);
     for(const ev of evs){const[x,y]=at(ev),pr=cur.isPen?(ev.pressure||0.5):0.5;
       if(cur.tool==='er'){erase(x,y);continue}
+      if(cur.tool==='lasso'){if(cur.mode==='loop')cur.poly.push(x,y);else if(cur.mode==='move'){cur.dx=x-cur.x0;cur.dy=y-cur.y0}else{const b=lsel.box,w0=Math.max(1,b[2]-b[0]),h0=Math.max(1,b[3]-b[1]);cur.k=Math.max(0.15,Math.min(8,Math.max((x-b[0])/w0,(y-b[1])/h0)))}continue}
       const P=cur.s.pts;
       if(cur.s.t==='hl'&&cur.s.sq){P.length=3;P.push(x,P[1]+(Math.abs(y-P[1])>(cur.s.w*1.5)?y-P[1]:0),pr);continue}
       const lx=P[P.length-3],ly=P[P.length-2];if(Math.hypot(x-lx,y-ly)<0.12)continue;P.push(x,y,pr)}
@@ -1920,42 +1941,52 @@ function inkable(pane){
   const done=e=>{
     if(!cur||e.pointerId!==cur.id)return;const c=cur;cur=null;penDown=false;if(c.raf)cancelAnimationFrame(c.raf);
     const id=pane.rec.id;
+    if(c.tool==='lasso'){
+      if(c.mode==='loop'){const P=c.poly,L=inkPage(id,c.p),items=P.length>=6?L.filter(st=>{const S=st.pts;let n=0,t=0;for(let i=0;i<S.length;i+=3){t++;if(pip(S[i],S[i+1],P))n++}return t&&n/t>=0.5}):[];
+        if(items.length){lsel={pane,id,p:c.p,items,box:strokesBox(items)}}else toast('Nothing circled. Draw a loop around your writing.');inkRepaint(id,c.p);paintInkBar();return}
+      if(lsel){const b=lsel.box;if(c.mode==='move'&&(Math.abs(c.dx)>0.3||Math.abs(c.dy)>0.3))lselReplace(lsel.items.map(s=>xform(s,b[0],b[1],1,c.dx,c.dy)));else if(c.mode==='scale'&&Math.abs(c.k-1)>0.01)lselReplace(lsel.items.map(s=>xform(s,b[0],b[1],c.k,0,0)));else inkRepaint(id,c.p)}
+      return}
     if(c.tool==='er'){if(c.del.length){inkUndo.push({id,p:c.p,add:[],del:c.del});inkRedo=[];inkSave(id)}}
     else{const st=c.s;st.pts=st.pts.map(v=>Math.round(v*100)/100);inkPage(id,c.p).push(st);inkUndo.push({id,p:c.p,add:[st],del:[]});inkRedo=[];inkSave(id)}
     if(inkUndo.length>300)inkUndo.shift();inkRepaint(id,c.p);paintInkBar();
   };
   const cancel=()=>{if(!cur)return;const c=cur;cur=null;penDown=false;if(c.del.length){inkPage(pane.rec.id,c.p).push(...c.del)}inkRepaint(pane.rec.id,c.p)};
-  s.addEventListener('pointerup',done);s.addEventListener('pointercancel',e=>{if(cur&&e.pointerId===cur.id){if(cur.tool!=='er'&&cur.s.pts.length>6)done(e);else cancel()}});
+  s.addEventListener('pointerup',done);s.addEventListener('pointercancel',e=>{if(cur&&e.pointerId===cur.id){if(cur.tool==='lasso'||(cur.tool!=='er'&&cur.s.pts.length>6))done(e);else cancel()}});
 }
 function inkStep(from,to,undo){
-  const op=from.pop();if(!op)return;const L=inkPage(op.id,op.p);
+  const op=from.pop();if(!op)return;if(lsel){const s=lsel;lsel=null;inkRepaint(s.id,s.p)}const L=inkPage(op.id,op.p);
   const rem=undo?op.add:op.del,add=undo?op.del:op.add;
-  for(const st of rem){const i=L.indexOf(st);if(i>=0)L.splice(i,1)}L.push(...add);
+  if(op.rep&&rem.length===add.length){rem.forEach((st,j)=>{const i=L.indexOf(st);if(i>=0)L[i]=add[j];else L.push(add[j])})}else{for(const st of rem){const i=L.indexOf(st);if(i>=0)L.splice(i,1)}L.push(...add)}
   to.push(op);inkSave(op.id);inkRepaint(op.id,op.p);
   const pn=panes.find(x=>x.rec&&x.rec.id===op.id);if(pn&&pn.pages[op.p-1]&&Math.abs(pn.curPage()-op.p)>1)pn.goTo({p:op.p,y:0});
   paintInkBar();
 }
 function paintInkBar(){
   const b=$('#inkbar');if(!b)return;const t=ink.tool;
-  const sz=t==='pen'?INK_SZ.pen:t==='hl'?INK_SZ.hl:INK_SZ.er,si=t==='pen'?ink.ps:t==='hl'?ink.hs:ink.es;
-  const cols=t==='pen'?INK_PEN:t==='hl'?INK_HL:[],cc=t==='pen'?ink.pc:ink.hc;
+  const sz=t==='pen'?INK_SZ.pen:t==='hl'?INK_SZ.hl:t==='er'?INK_SZ.er:[],si=t==='pen'?ink.ps:t==='hl'?ink.hs:ink.es;
+  const cols=t==='pen'?INK_PEN:t==='hl'?INK_HL:t==='lasso'&&lsel?INK_PEN.concat(INK_HL):[],cc=t==='pen'?ink.pc:t==='hl'?ink.hc:'';
+  const pn=activePane||panes[0],hasLb=pn&&pn.rec&&inkLb.some(x=>x.id===pn.rec.id&&x.p===pn.curPage());
   const dot=(v,i)=>{const px=t==='pen'?[3,5,7,9,12,15][i]:t==='hl'?[8,12,16,20][i]:[8,13,19][i];return`<button class="ik sz${i===si?' on':''}" data-sz="${i}" aria-label="Size ${i+1}"><i style="width:${px}px;height:${px}px"></i></button>`};
-  b.innerHTML=`<div class="ig"><button class="ik tl${t==='pen'?' on':''}" data-tool="pen" title="Pen">✒️<span>Pen</span></button><button class="ik tl${t==='hl'?' on':''}" data-tool="hl" title="Highlighter">🖍️<span>Highlight</span></button><button class="ik tl${t==='er'?' on':''}" data-tool="er" title="Eraser">🧽<span>Eraser</span></button></div>
-  <div class="ig">${sz.map(dot).join('')}</div>
-  ${cols.length?`<div class="ig">${cols.map(c=>`<button class="ik cl${c===cc?' on':''}" data-col="${c}" aria-label="Colour" style="--c:${c}"></button>`).join('')}<label class="ik cl cust${cols.includes(cc)?'':' on'}" style="--c:${cols.includes(cc)?'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)':cc}" title="Any colour"><input type="color" id="inkCol" value="${cc}"></label></div>`:''}
+  b.innerHTML=`<div class="ig"><button class="ik tl${t==='pen'?' on':''}" data-tool="pen" title="Pen">✒️<span>Pen</span></button><button class="ik tl${t==='hl'?' on':''}" data-tool="hl" title="Highlighter">🖍️<span>Highlight</span></button><button class="ik tl${t==='er'?' on':''}" data-tool="er" title="Eraser">🧽<span>Eraser</span></button><button class="ik tl${t==='lasso'?' on':''}" data-tool="lasso" title="Lasso: circle writing to move, resize, recolour or delete it">➰<span>Lasso</span></button></div>
+  ${sz.length?`<div class="ig">${sz.map(dot).join('')}</div>`:''}${t==='lasso'?`<div class="ig"><span class="ih">${lsel?`${lsel.items.length} selected: drag to move, pull the blue dot to resize, tap a colour`:'Draw a loop around writing to select it'}</span>${lsel?'<button class="ik tg" data-ldel>🗑 Delete</button><button class="ik tg" data-ldone>Deselect</button>':''}</div>`:''}
+  ${cols.length?`<div class="ig">${cols.map(c=>`<button class="ik cl${c===cc?' on':''}" data-col="${c}" aria-label="Colour" style="--c:${c}"></button>`).join('')}${t!=='lasso'?`<label class="ik cl cust${cols.includes(cc)?'':' on'}" style="--c:${cols.includes(cc)?'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)':cc}" title="Any colour"><input type="color" id="inkCol" value="${cc}"></label>`:''}</div>`:''}
   <div class="ig">${t==='hl'?`<button class="ik tg${ink.straight?' on':''}" data-tg="straight">Straight lines</button>`:''}${t==='er'?`<button class="ik tg${ink.hlOnly?' on':''}" data-tg="hlOnly">Highlights only</button><button class="ik tg" data-clear>Clear page</button>`:''}<button class="ik tg${ink.pencil?' on':''}" data-tg="pencil" title="When on, your finger and palm only scroll. Only the Pencil or stylus writes.">✋ Pencil only</button></div>
-  <div class="ig"><button class="ik" data-undo ${inkUndo.length?'':'disabled'} aria-label="Undo">↶</button><button class="ik" data-redo ${inkRedo.length?'':'disabled'} aria-label="Redo">↷</button><button class="ik done" data-inkx>Done</button></div>`;
+  <div class="ig"><button class="ik tg${hasLb?' on':''}" data-lbl title="Label this page so search finds your writing">🏷 Label${hasLb?' ✓':''}</button><button class="ik" data-undo ${inkUndo.length?'':'disabled'} aria-label="Undo">↶</button><button class="ik" data-redo ${inkRedo.length?'':'disabled'} aria-label="Redo">↷</button><button class="ik done" data-inkx>Done</button></div>`;
   $('#vw').classList.toggle('fing',inkOn&&!ink.pencil);
 }
 function setInk(on){
-  inkOn=on;hideSel();$('#vw').classList.toggle('inking',on);$('#inkbar').hidden=!on;$('#vInk').setAttribute('aria-pressed',on?'true':'false');
+  inkOn=on;hideSel();if(!on&&lsel)lselClear();$('#vw').classList.toggle('inking',on);$('#inkbar').hidden=!on;$('#vInk').setAttribute('aria-pressed',on?'true':'false');
   if(on){for(const pn of panes)if(pn.rec)inkLoad(pn.rec.id);paintInkBar();if(!prefs.inkTold){prefs.inkTold=1;savePrefs();toast(ink.pencil?'Write with the Pencil or stylus. Your finger scrolls. Turn off “Pencil only” to write with a finger.':'Write with your finger. Use two fingers to scroll.')}}
   else $('#vw').classList.remove('fing');
 }
 $('#vInk').onclick=()=>setInk(!inkOn);
 $('#inkbar').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.tool){ink.tool=b.dataset.tool}
+  if('lbl' in b.dataset){inkLabelDialog();return}
+  if('ldel' in b.dataset){if(lsel){const L=inkPage(lsel.id,lsel.p),del=lsel.items;for(const st of del){const i=L.indexOf(st);if(i>=0)L.splice(i,1)}inkUndo.push({id:lsel.id,p:lsel.p,add:[],del});inkRedo=[];inkSave(lsel.id);const s0=lsel;lsel=null;inkRepaint(s0.id,s0.p);toast('Deleted. Tap ↶ to undo.')}paintInkBar();return}
+  if('ldone' in b.dataset){lselClear();return}
+  if(b.dataset.col&&ink.tool==='lasso'){if(lsel){const c=b.dataset.col;lselReplace(lsel.items.map(st=>Object.assign({},st,{i:uid(),c})))}return}
+  if(b.dataset.tool){if(b.dataset.tool!=='lasso'&&lsel)lselClear();ink.tool=b.dataset.tool}
   else if(b.dataset.sz){const i=+b.dataset.sz;if(ink.tool==='pen')ink.ps=i;else if(ink.tool==='hl')ink.hs=i;else ink.es=i}
   else if(b.dataset.col){if(ink.tool==='hl')ink.hc=b.dataset.col;else ink.pc=b.dataset.col}
   else if(b.dataset.tg){ink[b.dataset.tg]=!ink[b.dataset.tg];if(b.dataset.tg==='pencil')toast(ink.pencil?'Only the Pencil writes now. Your hand scrolls.':'Your finger writes now. Use two fingers to scroll.')}
@@ -1968,7 +1999,137 @@ $('#inkbar').addEventListener('click',e=>{
 });
 $('#inkbar').addEventListener('input',e=>{if(e.target.id!=='inkCol')return;if(ink.tool==='hl')ink.hc=e.target.value;else ink.pc=e.target.value;saveInkPrefs()});
 $('#inkbar').addEventListener('change',e=>{if(e.target.id==='inkCol')paintInkBar()});
-window.__ink=()=>({inkData,panes});
+
+/* ================= recently opened ================= */
+let recent=[];
+const saveRecent=()=>tx('kv','readwrite',s=>s.put(recent,'recent')).catch(()=>{});
+function attFind(id){for(const L of Object.values(att))for(const f of L)if(f.id===id)return f;return notes.files.find(f=>f.id===id)||null}
+function recentAdd(rec,p){if(!rec)return;const kind=rec.where==='att'?'att':'book';recent=recent.filter(r=>r.id!==rec.id);recent.unshift({kind,id:rec.id,name:rec.name,p:p||1,at:Date.now(),subject:rec.subject||cur});recent.length=Math.min(recent.length,10);saveRecent();paintRecent()}
+function recentPage(rec,p){const r=recent.find(x=>x.id===rec.id);if(r&&p){r.p=p;saveRecent();paintRecent()}}
+function paintRecent(){
+  const el=$('#recent');if(!el)return;
+  const L=recent.filter(r=>r.kind==='att'?!!attFind(r.id):lib.has(r.id)).slice(0,6);
+  el.hidden=!L.length;el.innerHTML=L.length?`<span class="rl">🕘 Recent</span>${L.map(r=>`<button type="button" class="rc" data-rc="${esc(r.id)}"><b>${r.kind==='att'?'📎 ':''}${esc(r.name)}</b><small>p. ${r.p}</small></button>`).join('')}`:'';
+}
+$('#recent').addEventListener('click',e=>{const b=e.target.closest('[data-rc]');if(!b)return;const r=recent.find(x=>x.id===b.dataset.rc);if(!r)return;openRecent(r.kind,r.id,r.p)});
+function openRecent(kind,id,p){
+  if(kind==='att'){const f=attFind(id);if(!f){toast('This file was deleted');return}openAttach(f,{p});return}
+  const rec=lib.get(id);if(!rec){toast('This book was removed');return}openBook(rec,{p:p||1,y:0});
+}
+
+/* ================= labels on your handwriting, so search finds it ================= */
+let inkLb=[];
+const saveInkLb=()=>tx('kv','readwrite',s=>s.put(inkLb,'inklb')).catch(()=>{});
+function inkLabelDialog(){
+  const pn=activePane||panes[0];if(!pn||!pn.rec)return;const p=pn.curPage(),rec=pn.rec,old=inkLb.find(x=>x.id===rec.id&&x.p===p);
+  dialog(`<h2>🏷 Label for page ${p}</h2><p class="note" style="margin:0 0 10px">Type what you wrote or drew on this page. Searching any of these words shows this page under <b>Your handwritten notes</b>.</p><label for="ilT">Label</label><input id="ilT" maxlength="200" value="${esc(old?old.t:'')}" placeholder="e.g. Liver span diagram, my mnemonic for causes of hepatomegaly"><div class="row">${old?'<button class="btn ghost left" data-rm>Remove label</button>':''}<button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`,
+    v=>{v=(v||'').trim();inkLb=inkLb.filter(x=>!(x.id===rec.id&&x.p===p));if(v)inkLb.push({id:rec.id,kind:rec.where==='att'?'att':'book',p,t:v,name:rec.name,subject:rec.subject||cur,at:Date.now()});saveInkLb();paintInkBar();toast(v?'Label saved. Search finds this page now.':'Label removed')},
+    ()=>{inkLb=inkLb.filter(x=>!(x.id===rec.id&&x.p===p));saveInkLb();paintInkBar();toast('Label removed')});
+}
+function matchInkLb(Q){const out=[];for(const x of inkLb){if(!(scopeAll||x.subject===cur))continue;if(x.kind==='att'?!attFind(x.id):!lib.has(x.id))continue;const S=' '+toks(x.t+' '+x.name).join(' ')+' ';if(Q.slots.every(s=>slotIn(S,s)))out.push(x)}return out}
+
+/* ================= lasso: circle writing to move, resize, recolour or delete it ================= */
+let lsel=null;
+function pip(x,y,P){let c=false;for(let i=0,j=P.length-2;i<P.length;j=i,i+=2){const xi=P[i],yi=P[i+1],xj=P[j],yj=P[j+1];if(((yi>y)!==(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi))c=!c}return c}
+function strokesBox(L){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const s of L){const h=(s.w||1)/2,P=s.pts;for(let i=0;i<P.length;i+=3){a=Math.min(a,P[i]-h);b=Math.min(b,P[i+1]-h);c=Math.max(c,P[i]+h);d=Math.max(d,P[i+1]+h)}}return[a,b,c,d]}
+function xform(s,ox,oy,k,dx,dy){const P=s.pts.slice();for(let i=0;i<P.length;i+=3){P[i]=Math.round((ox+(P[i]-ox)*k+dx)*100)/100;P[i+1]=Math.round((oy+(P[i+1]-oy)*k+dy)*100)/100}return Object.assign({},s,{i:uid(),pts:P,w:Math.round(s.w*k*1000)/1000})}
+function lselReplace(nw){const L=inkPage(lsel.id,lsel.p),old=lsel.items;for(let j=0;j<old.length;j++){const i=L.indexOf(old[j]);if(i>=0)L[i]=nw[j];else L.push(nw[j])}inkUndo.push({id:lsel.id,p:lsel.p,add:nw,del:old,rep:1});inkRedo=[];lsel.items=nw;lsel.box=strokesBox(nw);inkSave(lsel.id);inkRepaint(lsel.id,lsel.p);paintInkBar()}
+function lselClear(){if(!lsel)return;const s=lsel;lsel=null;inkRepaint(s.id,s.p);paintInkBar()}
+function drawSelBox(g,k,box,handle){g.save();g.setLineDash([6,4]);g.strokeStyle='#2f6db3';g.lineWidth=1.5;const pad=4;g.strokeRect(box[0]*k-pad,box[1]*k-pad,(box[2]-box[0])*k+pad*2,(box[3]-box[1])*k+pad*2);g.setLineDash([]);if(handle){g.fillStyle='#2f6db3';g.beginPath();g.arc(box[2]*k+pad,box[3]*k+pad,9,0,7);g.fill();g.fillStyle='#fff';g.beginPath();g.arc(box[2]*k+pad,box[3]*k+pad,4,0,7);g.fill()}g.restore()}
+
+/* ================= share a PDF with your writing on it ================= */
+async function exportInk(){
+  const pn=activePane||panes[0];if(!pn||!pn.rec||!pn.doc){toast('Open a PDF first');return}
+  const rec=pn.rec,iv=await inkLoad(rec.id),pages=Object.keys(iv.p).filter(k=>iv.p[k]&&iv.p[k].length).map(Number).sort((a,b)=>a-b);
+  const big=(rec.size||0)>150e6;
+  dialog(`<h2>Share PDF with your writing</h2><p class="note" style="margin:0 0 10px">${pages.length?`You wrote on ${pages.length} page${pages.length>1?'s':''}${pages.length<=12?' ('+pages.join(', ')+')':''}.`:'You have not written on this PDF yet. You can still share it.'}${big?' This PDF is very large, so “Only pages I wrote on” is faster.':''}</p><div class="row" style="flex-wrap:wrap">${pages.length?'<button class="btn ghost" data-exp="only">Only pages I wrote on</button>':''}<button class="btn${pages.length?' ghost':''}" data-exp="all">Whole PDF</button><button class="btn ghost" data-x>Cancel</button></div>`,()=>{});
+  $('#dlgIn').onclick=e=>{const b=e.target.closest('[data-exp]');if(!b)return;$('#dlg').classList.remove('open');doExport(pn,rec,iv,b.dataset.exp==='only'?pages:null)};
+}
+async function doExport(pn,rec,iv,only){
+  dialog(`<h2>Making the PDF…</h2><p id="exMsg">Getting ready…</p>`,()=>false);const msg=t=>{const m=$('#exMsg');if(m)m.textContent=t};
+  try{
+    const L=await getPdfLib(),src=await storedFile(rec);if(!src)throw new Error('This PDF is missing.');
+    msg('Opening the PDF…');let doc=await L.PDFDocument.load(await src.arrayBuffer(),{ignoreEncryption:true});
+    const hex=c=>{const n=parseInt(String(c).replace('#','').padEnd(6,'0').slice(0,6),16);return L.rgb((n>>16&255)/255,(n>>8&255)/255,(n&255)/255)};
+    const todo=Object.keys(iv.p).map(Number).filter(p=>iv.p[p]&&iv.p[p].length&&p<=doc.getPageCount());
+    let n=0;
+    for(const p of todo){msg(`Adding your writing… page ${p}`);
+      const page=doc.getPage(p-1),vp=(await pn.doc.getPage(p)).getViewport({scale:1});
+      for(const s of iv.p[p]){const P=s.pts;if(!P.length)continue;let d='';
+        {const Q=[];for(let i=0;i<P.length;i+=3){const[x,y]=vp.convertToPdfPoint(P[i],P[i+1]);Q.push([x,-y])}const f=v=>v.toFixed(2);d='M '+f(Q[0][0])+' '+f(Q[0][1]);
+          if(s.t==='hl')for(let i=1;i<Q.length;i++)d+=' L '+f(Q[i][0])+' '+f(Q[i][1]);
+          else for(let i=1;i<Q.length;i++){const last=i===Q.length-1,mx=last?Q[i][0]:(Q[i][0]+Q[i+1][0])/2,my=last?Q[i][1]:(Q[i][1]+Q[i+1][1])/2;d+=` Q ${f(Q[i][0])} ${f(Q[i][1])} ${f(mx)} ${f(my)}`}}
+        if(P.length===3){const[x,y]=vp.convertToPdfPoint(P[0],P[1]);d+=` L ${(x+0.05).toFixed(2)} ${(-y).toFixed(2)}`}
+        let avg=0;for(let i=2;i<P.length;i+=3)avg+=P[i];avg/=P.length/3;
+        const o={x:0,y:0,borderColor:hex(s.c),borderWidth:s.t==='hl'?s.w:Math.max(0.3,s.w*(0.6+0.8*avg)),borderLineCap:s.t==='hl'&&s.sq?L.LineCapStyle.Butt:L.LineCapStyle.Round};
+        if(s.t==='hl'){o.borderOpacity=0.45;if(L.BlendMode)o.blendMode=L.BlendMode.Multiply}
+        page.drawSvgPath(d,o);n++}
+      await tick()}
+    if(only&&only.length){msg('Keeping only the pages you wrote on…');const out=await L.PDFDocument.create();const cp=await out.copyPages(doc,only.map(p=>p-1));cp.forEach(x=>out.addPage(x));doc=out}
+    msg('Saving…');const bytes=await doc.save();
+    const name=`${rec.name}${only?' (my pages)':''} (with notes).pdf`,file=new File([bytes],name,{type:'application/pdf'});
+    const canShare=!!(navigator.canShare&&navigator.canShare({files:[file]})),url=URL.createObjectURL(file);
+    dialog(`<h2>PDF ready</h2><p>${esc(name)} · ${fmtSize(file.size)}</p><p class="note" style="margin:0 0 14px">${canShare?'Tap <b>Share</b> to send it on WhatsApp, save it to Files or print it.':'Tap Download to save it.'}</p><div class="row"><button class="btn ghost" data-x>Close</button>${canShare?'<button class="btn" id="exShare" type="button">Share</button>':''}<a class="btn${canShare?' ghost':''}" href="${url}" download="${esc(name)}" style="display:inline-grid;place-items:center;text-decoration:none">Download</a></div>`,()=>{});
+    if(canShare)$('#exShare').onclick=()=>navigator.share({files:[file],title:name}).catch(()=>{});
+  }catch(e){console.error(e);dialog(`<h2>Could not make the PDF</h2><p>${esc(errText(e))}</p><div class="row"><button class="btn" data-x>OK</button></div>`,()=>{})}
+}
+$('#vShare').onclick=exportInk;
+
+/* ================= spotter quiz from your photos ================= */
+let quiz=null;
+function attKeyLabel(k){
+  const i=k.indexOf(':'),t=k.slice(0,i),id=k.slice(i+1);
+  if(t==='sk'){const s=skById(id);return s?s.n:''}
+  if(t==='m'){const m=marks.get(id);return m?(m.viva&&m.viva.q||m.text||'').slice(0,200):''}
+  if(t==='t'){const x=tracker.get(id);return x?x.name:''}
+  if(t==='pf'){const P=CL.PROFORMA[id];return P?P.n:''}
+  if(t==='y'){const y=ytl.find(x=>x.id===id);return y?y.title:''}
+  return'';
+}
+const fileBase=n=>String(n||'').replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim();
+const camName=n=>/^(img|image|photo|dsc|pxl|screenshot|scan|whatsapp)[\s_-]*\d/i.test(String(n))||/^\d{6,}/.test(String(n));
+function quizPool(){
+  const out=[];
+  for(const[k,L]of Object.entries(att))for(const f of L)if(isImgName(f))out.push({f,src:'att',hint:attKeyLabel(k)});
+  for(const f of notes.files)if(f.subject===cur&&isImgName(f)){const fo=f.folder&&nfFolder(f.folder);out.push({f,src:'nf',hint:[boxName(boxOf(f)),fo?fo.name:''].filter(Boolean).join(' › ')})}
+  return out;
+}
+function quizAnswer(it){return it.f.ans||(!camName(it.f.name)?fileBase(it.f.name):'')||it.hint||'(no answer yet: tap ✎ to type it)'}
+function openQuiz(onlyMissed){
+  let pool=onlyMissed&&quiz?quiz.missed:quizPool();
+  if(!pool.length){dialog(`<h2>🧩 Spotter quiz</h2><p>No photos yet. The quiz uses:</p><ul><li>photos in your folders (Lecture PDFs, Other PDFs, or your own buttons like “Spotters”) for <b>${esc(cur)}</b></li><li>photos attached with 📎 anywhere in My study</li></ul><p class="note">Tip: name each photo with its answer (e.g. “Ryle tube”), or type the answer the first time it shows up in the quiz.</p><div class="row"><button class="btn" data-x>OK</button></div>`,()=>{});return}
+  pool=pool.slice();for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
+  quiz={pool,i:0,got:0,missed:[],show:false};$('#quiz').classList.add('open');document.body.style.overflow='hidden';paintQuiz();
+}
+async function paintQuiz(){
+  const B=$('#quizBody'),q=quiz;if(!q)return;
+  if(q.i>=q.pool.length){const tot=q.pool.length;B.innerHTML=`<div class="qend"><h2>Done: ${q.got} of ${tot} right</h2><p class="note">${q.missed.length?`${q.missed.length} to practise again.`:'All correct. Well done!'}</p><div class="row" style="justify-content:center">${q.missed.length?'<button class="btn" type="button" data-qagain="m">Practise the missed ones</button>':''}<button class="btn ghost" type="button" data-qagain="a">Start again</button></div></div>`;$('#quizScore').textContent='';return}
+  const it=q.pool[q.i];$('#quizScore').textContent=`${q.i+1} / ${q.pool.length} · ✓ ${q.got}`;
+  B.innerHTML=`<div class="qimg"><img id="qImg" alt="Spotter"></div><div class="qans">${q.show?`<p class="qa"><b>${esc(quizAnswer(it))}</b><button type="button" class="btn ghost sm" data-qedit>✎ Answer</button></p>${it.hint&&quizAnswer(it)!==it.hint?`<p class="note">${esc(it.hint)}</p>`:''}<div class="row" style="justify-content:center"><button class="btn ghost" type="button" data-qr="0">✗ Missed</button><button class="btn" type="button" data-qr="1">✓ Got it</button></div>`:`<p class="note">What is this? Say your answer, then tap.</p><div class="row" style="justify-content:center"><button class="btn" type="button" data-qshow>Show answer</button><button class="btn ghost" type="button" data-qopen>Open big</button></div>`}</div>`;
+  const file=await nfBlob(it.f);const img=$('#qImg');if(!img)return;if(q.url)URL.revokeObjectURL(q.url);q.url=file?URL.createObjectURL(file):'';if(q.url)img.src=q.url;else img.alt='This photo is missing';
+}
+function closeQuiz(){$('#quiz').classList.remove('open');if(quiz&&quiz.url)URL.revokeObjectURL(quiz.url);if(!$('#vw').classList.contains('open')&&!$('#study').classList.contains('open'))document.body.style.overflow=''}
+$('#quizClose').onclick=closeQuiz;
+$('#quizBody').addEventListener('click',e=>{
+  const q=quiz;if(!q)return;const t=e.target;
+  if(t.closest('[data-qshow]')){q.show=true;paintQuiz();return}
+  const r=t.closest('[data-qr]');if(r){const it=q.pool[q.i];if(r.dataset.qr==='1')q.got++;else q.missed.push(it);q.i++;q.show=false;paintQuiz();return}
+  const a=t.closest('[data-qagain]');if(a){openQuiz(a.dataset.qagain==='m');return}
+  if(t.closest('[data-qopen]')){const it=q.pool[q.i];nfOpenFile(it.f);return}
+  if(t.closest('[data-qedit]')){const it=q.pool[q.i];dialog(`<h2>Answer for this photo</h2><input id="qaT" maxlength="200" value="${esc(it.f.ans||'')}" placeholder="e.g. Ryle tube, Colles fracture X-ray"><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`,v=>{it.f.ans=(v||'').trim()||undefined;if(it.src==='att')saveAtt();else saveNotes();paintQuiz()});return}
+});
+$('#quizBtn').onclick=()=>openQuiz(false);
+
+/* ================= YouTube transcripts (pasted once, then searchable) ================= */
+function cleanTranscript(s){return String(s||'').replace(/\r/g,'').split('\n').map(l=>l.trim()).filter(l=>l&&!/^(\d{1,2}:)?\d{1,2}:\d{2}$/.test(l)&&!/^\d+ (seconds?|minutes?)(, \d+ seconds?)?$/i.test(l)).join(' ').replace(/\s+/g,' ').trim()}
+function transcriptDialog(title,url,text,save){
+  dialog(`<h2>📝 Transcript</h2><p class="note" style="margin:0 0 8px"><b>${esc(title)}</b></p><details class="howto"><summary>How to copy a transcript from YouTube</summary><ol><li>Open the video in <b>Safari</b> or <b>Chrome</b> (not the YouTube app): <a href="${esc(url)}" target="_blank" rel="noopener">open it</a>.</li><li>Tap the description under the video, scroll down and tap <b>Show transcript</b>.</li><li>Press and hold the first line, drag to the end to select it all, and tap <b>Copy</b>.</li><li>Come back and paste it below. The times (0:12, 1:05…) are removed for you.</li></ol><p class="note">Not every video has a transcript. You can also type your own notes from the video here.</p></details><textarea id="trT" rows="12" placeholder="Paste the transcript or your notes here">${esc(text||'')}</textarea><div class="row">${text?'<button class="btn ghost left" data-rm>Delete transcript</button>':''}<button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`,
+    ()=>{const v=cleanTranscript($('#trT').value);save(v||undefined);toast(v?'Transcript saved. Search finds words from it now.':'Removed')},()=>{save(undefined);toast('Transcript deleted')});
+}
+function trSnippet(text,Q){if(!text)return'';const low=text.toLowerCase();let at=-1;for(const w of(Q.words||[])){const i=low.indexOf(String(w).slice(0,Math.max(3,String(w).length-1)));if(i>=0&&(at<0||i<at))at=i}if(at<0)return'';const a=Math.max(0,at-60);return(a?'…':'')+text.slice(a,at+100)+'…'}
+function matchSkVid(Q){const out=[];for(const k of allSkills())for(const v of(clin.vids&&clin.vids[k.id])||[]){const S=' '+toks((v.t||'')+' '+(v.tr||'')+' '+k.n).join(' ')+' ';if(Q.slots.every(s=>slotIn(S,s)))out.push({v,k})}return out}
+
+window.__ink=()=>({inkData,panes,inkLb,recent,get lsel(){return lsel}});
 
 if(!pdfjs)$('#status').textContent='The PDF reader failed to load. Reinstall the app.';
 else init();
