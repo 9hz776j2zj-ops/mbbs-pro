@@ -5,7 +5,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const COLORS=['#b03a2e','#1f6fb2','#8e1d99','#b86e00','#0e7f63','#4f46e5','#9a5b13','#b0185a','#0369a1','#6d3fd6','#3f7d20','#8a3412','#475569'];
 const DEF_SUBJ=['Medicine','Surgery','Pediatrics','OBG','ENT','Ophthalmology','Orthopaedics','Community Medicine'];
 const CATS=[{k:'case',n:'Case book'},{k:'std',n:'Standard book'},{k:'ind',n:'Indian book'},{k:'coach',n:'Coaching notes'},{k:'lect',n:'Lecture notes'},{k:'mine',n:'My notes'},{k:'other',n:'Other'}];
-const CATC={case:'#8b1e3f',std:'#3b2766',ind:'#b4511f',coach:'#0f6f8f',lect:'#7a5a00',mine:'#a3175a',other:'#555b66'};
+const CATC={case:'#2f6db3',std:'#3b2766',ind:'#b4511f',coach:'#0f6f8f',lect:'#7a5a00',mine:'#a3175a',other:'#555b66'};
 const catName=k=>(CATS.find(c=>c.k===k)||CATS[CATS.length-1]).n;
 const catRank=k=>{const i=CATS.findIndex(c=>c.k===k);return i<0?9:i};
 let subjects=DEF_SUBJ.slice(),cur='Medicine',scopeAll=false,catFilter='all';
@@ -363,7 +363,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 function addFiles(files){
   for(const f of files){
     if(!/\.pdf$/i.test(f.name)&&f.type!=='application/pdf')continue;
-    jobs.push({kind:'new',file:f,subject:cur,cat:prefs.cat,copy:prefs.copy,ocr:prefs.ocr,id:'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),stage:'Waiting',done:0,total:0});
+    jobs.push({kind:'new',file:f,subject:cur,cat:'case',copy:prefs.copy,ocr:prefs.ocr,id:'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),stage:'Waiting',done:0,total:0});
   }
   render();runJobs();
 }
@@ -385,9 +385,10 @@ async function doJob(j){
     if(j.copy){if(free<j.file.size*1.1+200e6){note='There was not enough space to keep a copy, so only the search index was saved.'}else{prog(j,'Copying into the app',0,j.file.size,'bytes');where=await storeFile(j.id,j.file,(d,t)=>prog(j,'Copying into the app',d,t,'bytes'))}}
     rec={id:j.id,name:j.file.name.replace(/\.pdf$/i,''),fname:j.file.name,subject:j.subject,cat:j.cat,size:j.file.size,added:Date.now(),where,ocr:j.ocr,status:'indexing',next:1,pages:0};
     if(note)rec.note=note;
-    if(j.nf){rec.nf=true;rec.folder=j.folder||''}
+    if(j.nf){rec.nf=true;rec.box=j.box||'lect';rec.folder=j.folder||''}
     if(where==='link')mem.file.set(rec.id,j.file);else file=await storedFile(rec);
     j.rec=rec;lib.set(rec.id,rec);await saveMeta(rec);render();
+    if(j.openNow){j.openNow=false;if($('#nfPanel').classList.contains('open')){nfReopen=true;closeNf()}openBook(rec,{p:1,y:0})}
   }
   if(!file)file=await storedFile(rec)||mem.file.get(rec.id);
   if(!file)throw new Error('Choose the PDF file again to continue.');
@@ -476,15 +477,16 @@ async function init(){
   }
   try{await scanOld()}catch(e){}
   try{const n=await tx('kv','readonly',o=>o.get('notes'));if(n&&Array.isArray(n.folders))notes=Object.assign({folders:[],files:[]},n)}catch(e){}
+  try{const u=await tx('kv','readonly',o=>o.get('ui'));if(u)ui=Object.assign({boxes:[],order:null},u)}catch(e){}
   try{const a=await tx('kv','readonly',o=>o.get('att'));if(a&&typeof a==='object')att=a}catch(e){}
   try{const y=await tx('kv','readonly',o=>o.get('ytl'));if(Array.isArray(y))ytl=y}catch(e){}
   try{const c=await tx('kv','readonly',o=>o.get('clin'));if(c)clin=Object.assign({skills:{},pf:{}},c)}catch(e){}
   if(!subjects.includes(cur))cur=subjects[0]||'Medicine';
-  render();setStatus();
+  renderTools();render();setStatus();
   // carry on with books whose reading was interrupted
   for(const r of lib.values())if(r.status==='indexing'&&r.where!=='link'){jobs.push({kind:'resume',rec:r,id:r.id,stage:'Waiting',done:0,total:0})}
   if(jobs.length)runJobs();
-  if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol==='https:'){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});let done=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||done)return;done=true;if(!jobs.length&&!importing)toast('App updated. Reloading…'),setTimeout(()=>location.reload(),900)})}
 }
 async function setStatus(){
   const all=[...lib.values()],n=all.length,sz=all.reduce((a,r)=>a+(r.size||0),0);let extra='';
@@ -501,7 +503,6 @@ function render(){
   $('#tabs').innerHTML=subjects.map(s=>{const n=all.filter(r=>r.subject===s).length;return`<button class="tab" role="tab" style="--c:${colorOf(s)}" aria-selected="${s===cur}" data-s="${esc(s)}">${esc(s)}${n?` <small>${n}</small>`:''}</button>`}).join('')+`<button class="tab add" id="addSubj" type="button">+ Subject</button>`;
   const books=all.filter(r=>r.subject===cur&&!r.nf);
   $('#shH').innerHTML=`<span>Books in ${esc(cur)}</span>${books.length||all.some(r=>r.subject===cur)||notes.folders.some(f=>f.subject===cur)||notes.files.some(f=>f.subject===cur)||jobs.some(j=>j.subject===cur)?'':`<button class="x" id="delSubj" type="button">Remove this subject</button>`}`;
-  $('#catSeg').innerHTML=CATS.map(c=>`<button type="button" data-c="${c.k}" aria-pressed="${prefs.cat===c.k}">${c.n}</button>`).join('');
   $('#optCopy').checked=prefs.copy;$('#optOcr').checked=prefs.ocr;
   const linkWait=books.filter(r=>r.where==='link'&&r.status==='ready'&&!mem.file.has(r.id)).length;
   let h=oldAvail&&!prefs.noImport?`<div class="banner"><span id="impMsg">${importing?'Copying…':`Your MBBS Cases app has ${oldAvail.n} book${oldAvail.n>1?'s':''} (${fmtSize(oldAvail.size)}). Use them here too? “Same PDFs” uses no extra space; “Separate copies” uses ${fmtSize(oldAvail.size)} more but keeps working if you remove them from MBBS Cases.`}</span>${importing?'':'<span><button class="btn sm" id="impShare" type="button">Use the same PDFs (no extra space)</button> <button class="btn ghost sm" id="impYes" type="button">Separate copies</button> <button class="btn ghost sm" id="impNo" type="button">No thanks</button></span>'}</div>`:'';
@@ -515,7 +516,7 @@ function render(){
       const st=r.status==='ready'?`${r.pages} pages · ${fmtSize(r.size)}${r.ocrPages?` · ${r.ocrPages} pages read by OCR`:''}`:r.status==='indexing'||r.status==='paused'?`Stopped at page ${Math.min(r.next,r.pages)} of ${r.pages||'?'}`:'';
       return`<li class="book" style="--c:${CATC[r.cat]||CATC.other}"><i></i><div><b>${esc(r.name)}${r.where==='link'?'<span class="tag">index only</span>':r.where==='cases'?'<span class="tag">shared with MBBS Cases</span>':''}</b><span>${st}</span>${r.note?`<span class="warn"><br>${esc(r.note)}</span>`:''}${r.err?`<span class="warn"><br>${esc(r.err)}</span>`:''}${r.status==='ready'&&r.scanned?'<span class="warn"><br>Most pages have no readable text. Add it again with OCR turned on.</span>':''}</div><div class="acts">${r.status==='ready'?`<button class="btn ghost sm" data-open="${r.id}">Open</button>`:`<button class="btn ghost sm" data-resume="${r.id}">Continue</button>`}<button class="btn ghost sm" data-edit="${r.id}" aria-label="Options for ${esc(r.name)}">⋯</button></div></li>`}).join('')}</ul>`;
   }
-  if(!books.length&&!pend.length)h+=`<p class="note">No PDFs in ${esc(cur)} yet. Choose the type above, then tap Add PDFs.</p>`;
+  if(!books.length&&!pend.length)h+=`<p class="note">No case books in ${esc(cur)} yet. Tap Add case book PDFs. Lecture PDFs and other PDFs go in the 📁 folder buttons at the top.</p>`;
   $('#shelf').innerHTML=h;
   paintNotes();
   jobs.forEach(paintJob);paintTools();
@@ -529,7 +530,7 @@ function renderIntro(){
   const books=[...lib.values()].filter(r=>scopeAll||r.subject===cur);
   $('#resH').textContent='Results';
   $('#results').innerHTML=books.length?`<div class="empty"><b>Search with the white box at the top.</b><br>${figMode?'Figures mode is on: type a topic, for example “Colles fracture” or “Ryle tube”, to see pages with figures, X-rays and specimens about it.':'Type a topic like “nephrotic syndrome” and the chapter in each book comes first. Type a fact like “drug of choice for absence seizures”, an eponym like “Battle sign”, or any word, and you get the exact lines where it is written. Abbreviations like CVS, COPD, PPH, DOC and IOC work too.'}<br><br>After searching a case, tap <b>Viva &amp; OSPE</b> for viva questions, questions made from your books, demonstration steps and videos. In the reader, tap any line to highlight it, add a note, make a viva question or a flashcard.</div>`
-   :`<div class="empty"><b>No PDFs in ${esc(scopeAll?'your library':cur)} yet.</b><br>Choose the type of PDF, then tap <b>Add PDFs</b>. You can add many at once. They are read one after another, so keep the app open until they finish.</div>`;
+   :`<div class="empty"><b>No PDFs in ${esc(scopeAll?'your library':cur)} yet.</b><br>Tap <b>Add case book PDFs</b> for case books, or the <b>📁 Lecture PDFs</b> and <b>📁 Other PDFs</b> buttons at the top for everything else. You can add many at once. They are read one after another, so keep the app open until they finish.</div>`;
 }
 
 /* ================= figures and spotters ================= */
@@ -656,6 +657,7 @@ const panes=[];let activePane=null,relinkFor=null;
 const STATUS=['Not seen','Seen','Presented','Revised'];
 const COLS=[['yellow','Yellow'],['green','Green'],['pink','Pink'],['blue','Blue'],['none','No colour']];
 function setActive(p){activePane=p;panes.forEach(x=>x.el.classList.toggle('active',x===p&&panes.length>1))}
+function applyTheme(){const t=prefs.theme;document.documentElement.style.colorScheme=(t==='light'||t==='dark')?t:''}
 function applyNight(){const v=$('#vw');v.classList.toggle('sepia',prefs.night===1);v.classList.toggle('night',prefs.night===2);$('#vNight').textContent=['Day','Sepia','Night'][prefs.night||0]}
 function openReader(){if(!$('#vw').classList.contains('open')){$('#vw').classList.add('open');document.body.style.overflow='hidden';try{history.pushState({reader:1},'','#reader')}catch(e){}}if(!panes.length)addPane();applyNight()}
 function addPane(){const p=new Pane();panes.push(p);$('#panes').appendChild(p.el);$('#panes').classList.toggle('two',panes.length>1);panes.forEach(x=>x.el.querySelector('[data-a=close]').hidden=panes.length<2);setActive(p);return p}
@@ -667,9 +669,10 @@ function closeReader(fromPop){
   while(panes.length>1)removePane(panes[panes.length-1]);
   relinkFor=null;
   if(!fromPop&&location.hash==='#reader')history.back();
+  if(nfReopen){nfReopen=false;openNf()}
 }
 async function openBook(rec,target,targets,pane){
-  openReader();pane=pane||panes[0];setActive(pane);await pane.open(rec,target,targets);
+  openReader();pane=pane||panes[0];setActive(pane);$('#vAddPg').hidden=!canEdit(rec);await pane.open(rec,target,targets);
 }
 class Pane{
   constructor(){
@@ -680,7 +683,7 @@ class Pane{
     el.querySelector('.pbar').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)this.act(b.dataset.a)});
     this.pgin.addEventListener('change',()=>{if(!this.pages.length)return;const p=Math.max(1,Math.min(this.pages.length,parseInt(this.pgin.value)||1));this.goTo({p,y:0})});
     let t=0;this.scr.addEventListener('scroll',()=>{clearTimeout(t);t=setTimeout(()=>{if(this.pages.length&&document.activeElement!==this.pgin)this.pgin.value=this.curPage()},80)},{passive:true});
-    this.scr.addEventListener('click',e=>this.onTap(e));
+    this.scr.addEventListener('click',e=>this.onTap(e));pinchable(this);
     this.side.addEventListener('click',e=>this.onSide(e));
     this.side.addEventListener('submit',e=>{e.preventDefault();this.find(this.side.querySelector('input').value)});
   }
@@ -1054,6 +1057,7 @@ function backupHtml(){
     <button class="btn ghost wide" data-bk="full" type="button" style="margin-top:14px">Back up everything except the PDFs</button><p class="note">Adds the search index of every book, so a new device can search at once without reading the books again. Larger file, about 1% of your PDFs. After restoring, choose the PDFs once to open them.</p>
   </div></div>
   <div class="sect pad"><h3><span>Restore</span></h3><div class="in"><p>Choose a backup file made by this app. Your current notes are kept; matching items are updated.</p><button class="btn ghost wide" id="rsBtn" type="button">Choose backup file</button><input type="file" id="rsFile" accept=".json,application/json,.mbbsbak" hidden><p class="note" id="rsMsg"></p></div></div>
+  <div class="sect pad"><h3><span>Appearance</span></h3><div class="in"><p class="lbl" style="margin:0 0 8px">Light or dark mode</p><div class="filters" role="group" aria-label="Light or dark mode">${[['auto','Same as iPad / phone'],['light','☀️ Light'],['dark','🌙 Dark']].map(([k,n])=>`<button type="button" data-theme="${k}" aria-pressed="${(prefs.theme||'auto')===k}">${n}</button>`).join('')}</div><p class="note">“Same as iPad / phone” follows your device’s own setting.</p></div></div>
   <div class="sect pad"><h3><span>Reading</span></h3><div class="in"><label class="lbl" for="rate">Read-aloud speed: <b id="rateV">${prefs.rate||1}×</b></label><input type="range" id="rate" min="0.6" max="1.6" step="0.1" value="${prefs.rate||1}" style="width:100%;accent-color:var(--brand2)"><p class="note">Night mode and Read aloud are buttons at the top of the reader.</p></div></div>`;
 }
 const B64=u=>{let s='';const C=0x8000;for(let i=0;i<u.length;i+=C)s+=String.fromCharCode.apply(null,u.subarray(i,i+C));return btoa(s)};
@@ -1104,7 +1108,7 @@ async function restore(file){
       const o=JSON.parse(line,dec);
       if(!head){if(o.app!=='mbbs-clinical-pro')throw new Error('This is not a backup from MBBS Clinical Pro.');head=o;kind=o.kind;continue}
       let{s,k,v}=o;
-      if(s==='kv'){if(k==='subjects'&&Array.isArray(v)){for(const x of v)if(!subjects.includes(x))subjects.push(x);await saveSubjects()}if(k==='ytl'&&Array.isArray(v)){for(const y of v)if(!ytl.some(x=>x.id===y.id))ytl.push(y);await saveYt()}if(k==='notes'&&v&&Array.isArray(v.folders)){for(const f of v.folders)if(!nfFolder(f.id))notes.folders.push(f);await saveNotes()}if(k==='clin'&&v){Object.assign(clin.skills,v.skills||{});for(const[pk,pv]of Object.entries(v.pf||{}))clin.pf[pk]=pv;await saveClin()}continue}
+      if(s==='kv'){if(k==='subjects'&&Array.isArray(v)){for(const x of v)if(!subjects.includes(x))subjects.push(x);await saveSubjects()}if(k==='ui'&&v&&Array.isArray(v.boxes)){for(const b of v.boxes)if(!ui.boxes.some(x=>x.k===b.k))ui.boxes.push(b);if(!ui.order&&v.order)ui.order=v.order;saveUi();renderTools()}if(k==='ytl'&&Array.isArray(v)){for(const y of v)if(!ytl.some(x=>x.id===y.id))ytl.push(y);await saveYt()}if(k==='notes'&&v&&Array.isArray(v.folders)){for(const f of v.folders)if(!nfFolder(f.id))notes.folders.push(f);await saveNotes()}if(k==='clin'&&v){Object.assign(clin.skills,v.skills||{});for(const[pk,pv]of Object.entries(v.pf||{}))clin.pf[pk]=pv;await saveClin()}continue}
       if(s==='meta'){
         const local=[...lib.values()].find(r=>r.id===v.id)||[...lib.values()].find(r=>r.size===v.size&&r.name===v.name);
         if(local){idMap.set(v.id,local.id);continue}
@@ -1200,7 +1204,7 @@ $('#scSub').onclick=()=>setScope(false);$('#scAll').onclick=()=>setScope(true);
 $('#figBtn').onclick=()=>{figMode=!figMode;paintTools();catFilter='all';runSearch()};
 $('#studyBtn').onclick=()=>openStudy();
 $('#reviseBtn').onclick=()=>{card=null;openStudy('cards')};
-$('#catSeg').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;prefs.cat=b.dataset.c;savePrefs();render()});
+
 $('#optCopy').onchange=e=>{prefs.copy=e.target.checked;savePrefs()};
 $('#optOcr').onchange=e=>{prefs.ocr=e.target.checked;savePrefs()};
 $('#addBtn').onclick=()=>$('#file').click();
@@ -1228,45 +1232,52 @@ function editBook(r){
     ()=>dialog(`<h2>Remove this book?</h2><p>“${esc(r.name)}”, its search index and your highlights in it will be deleted from this device. Your original PDF in Files is not touched.</p><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Remove</button></div>`,()=>{if(jobs.some(j=>j.id===r.id&&j!==jobs[0]))jobs.splice(jobs.findIndex(j=>j.id===r.id),1);removeBook(r.id)}));
 }
 /* ================= lecture notes folders: per subject, with subfolders; PDFs inside are searchable ================= */
-let notes={folders:[],files:[]};const nfAt={};let nfOpen=true;
+let notes={folders:[],files:[]};const nfAt={};let nfOpen=true,nfBox='lect',nfReopen=false;
+const boxOf=x=>x.box||'lect';const atKey=()=>cur+'|'+nfBox;
 const saveNotes=()=>tx('kv','readwrite',s=>s.put(notes,'notes')).catch(()=>{});
 const nfFolder=id=>notes.folders.find(f=>f.id===id);
-const nfKids=(subj,pid)=>notes.folders.filter(f=>f.subject===subj&&(f.parent||'')===(pid||'')).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
-const nfPdfs=(subj,fid)=>[...lib.values()].filter(r=>r.nf&&r.subject===subj&&(r.folder||'')===(fid||''));
-const nfOthers=(subj,fid)=>notes.files.filter(f=>f.subject===subj&&(f.folder||'')===(fid||''));
+const nfKids=(subj,pid,box)=>notes.folders.filter(f=>f.subject===subj&&boxOf(f)===(box||nfBox)&&(f.parent||'')===(pid||'')).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+const nfPdfs=(subj,fid)=>[...lib.values()].filter(r=>r.nf&&r.subject===subj&&boxOf(r)===nfBox&&(r.folder||'')===(fid||''));
+const nfOthers=(subj,fid)=>notes.files.filter(f=>f.subject===subj&&boxOf(f)===nfBox&&(f.folder||'')===(fid||''));
 function nfDesc(id){const out=[id];for(let i=0;i<out.length;i++)for(const f of notes.folders)if(f.parent===out[i])out.push(f.id);return out}
 function nfCount(subj,id){const ids=new Set(nfDesc(id));return [...lib.values()].filter(r=>r.nf&&r.subject===subj&&ids.has(r.folder)).length+notes.files.filter(f=>f.subject===subj&&ids.has(f.folder)).length+notes.folders.filter(f=>ids.has(f.parent)).length}
 function nfPath(id){const p=[];let f=nfFolder(id);while(f){p.unshift(f);f=nfFolder(f.parent)}return p}
 const nfIcon=n=>/\.(png|jpe?g|gif|webp|heic|heif)$/i.test(n)?'🖼️':/\.(pptx?|key)$/i.test(n)?'📊':/\.(docx?|pages|rtf|txt|md)$/i.test(n)?'📝':/\.(mp3|m4a|wav|aac)$/i.test(n)?'🎧':/\.(mp4|mov|m4v|webm)$/i.test(n)?'🎬':'📄';
 function nfHtml(){
-  const subj=cur;let at=nfAt[subj]||'';if(at&&!nfFolder(at))at=nfAt[subj]='';
+  const subj=cur;let at=nfAt[atKey()]||'';if(at&&!nfFolder(at))at=nfAt[atKey()]='';
   const path=nfPath(at),kids=nfKids(subj,at),pdfs=nfPdfs(subj,at).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})),oth=nfOthers(subj,at).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
-  const total=notes.folders.filter(f=>f.subject===subj).length+[...lib.values()].filter(r=>r.nf&&r.subject===subj).length+notes.files.filter(f=>f.subject===subj).length;
-  let h=`<details class="nf" ${nfOpen?'open':''}><summary><span>📁 Lecture notes folders</span><small>${total?total+' item'+(total>1?'s':''):'Empty'}</small></summary>`;
-  h+=`<nav class="crumb"><button data-nfgo="">${esc(subj)}</button>${path.map(f=>`<span>›</span><button data-nfgo="${f.id}">${esc(f.name)}</button>`).join('')}</nav>`;
+  let h=`<div class="nf">`;
+  h+=`<nav class="crumb"><button data-nfgo="">📁 ${esc(boxName(nfBox))}</button>${path.map(f=>`<span>›</span><button data-nfgo="${f.id}">${esc(f.name)}</button>`).join('')}</nav>`;
   h+=`<div class="nfbtns"><button class="btn sm" data-nfadd>+ Add files here</button><button class="btn ghost sm" data-nfnew>+ New folder</button>${at?`<button class="btn ghost sm" data-nfup>‹ Back</button><button class="btn ghost sm" data-nfmenu="${at}">Folder options</button>`:''}</div>`;
-  if(!kids.length&&!pdfs.length&&!oth.length)h+=`<p class="note">${at?'This folder is empty.':'Make folders like “Unit 1 lectures” or “Dr Rao’s notes”, then add PDFs, photos, slides or any file. PDFs here are searchable like your books.'}</p>`;
+  if(!kids.length&&!pdfs.length&&!oth.length)h+=`<p class="note">${at?'This folder is empty.':nfBox==='lect'?`Your lecture PDFs for ${esc(subj)}. Make folders like “Unit 1” or “Dr Rao’s classes”, open one, and add PDFs, photos or slides. PDFs here are searchable like your books.`:nfBox!=='other'?`Your “${esc(boxName(nfBox))}” files for ${esc(subj)}. Make folders, open one, and add PDFs, photos or any file. PDFs here are searchable too.`:`Any other PDFs for ${esc(subj)}: standard books, Indian books, coaching notes, question banks. Make folders and add PDFs or any file. PDFs here are searchable too.`}</p>`;
   h+='<ul class="nfl">';
   for(const f of kids){const n=nfCount(subj,f.id);h+=`<li><button class="nfrow" data-nfgo="${f.id}"><i>📁</i><b>${esc(f.name)}</b><small>${n?n+' item'+(n>1?'s':''):'empty'}</small></button><button class="dots" data-nfmenu="${f.id}" aria-label="Folder options">⋯</button></li>`}
   for(const r of pdfs){const j=jobs.find(x=>x.rec===r||x.id===r.id);
     const st=j?`<span class="nfst" id="job-${r.id}"><span>${esc(j.stage)}…</span><div class="bar"><div></div></div></span>`:r.status==='ready'?`${r.pages} pages · searchable`:`Stopped at page ${Math.min(r.next,r.pages)} of ${r.pages||'?'}`;
     h+=`<li><button class="nfrow" ${r.status==='ready'?`data-open="${r.id}"`:`data-resume="${r.id}"`}><i>📕</i><b>${esc(r.name)}</b><small>${st}</small></button><button class="dots" data-nfpdf="${r.id}" aria-label="File options">⋯</button></li>`}
   for(const f of oth)h+=`<li><button class="nfrow" data-nfopen="${f.id}"><i>${nfIcon(f.name)}</i><b>${esc(f.name)}</b><small>${fmtSize(f.size||0)}</small></button><button class="dots" data-nffile="${f.id}" aria-label="File options">⋯</button></li>`;
-  for(const j of jobs.filter(j=>j.kind==='new'&&j.nf&&j.subject===subj&&(j.folder||'')===at&&!j.rec))h+=`<li><span class="nfrow"><i>📕</i><b>${esc(j.file.name)}</b><small class="nfst" id="job-${j.id}"><span>Waiting…</span><div class="bar"><div></div></div></small></span></li>`;
-  for(const j of failed.filter(j=>j.nf&&j.subject===subj&&(j.folder||'')===at))h+=`<li><span class="nfrow"><i>⚠️</i><b>${esc(j.file.name)}</b><small class="warn">${esc(j.err)}</small></span><button class="dots" data-dismiss="${j.id}">OK</button></li>`;
-  return h+'</ul></details>';
+  for(const j of jobs.filter(j=>j.kind==='new'&&j.nf&&j.subject===subj&&boxOf(j)===nfBox&&(j.folder||'')===at&&!j.rec))h+=`<li><span class="nfrow"><i>📕</i><b>${esc(j.file.name)}</b><small class="nfst" id="job-${j.id}"><span>Waiting…</span><div class="bar"><div></div></div></small></span></li>`;
+  for(const j of failed.filter(j=>j.nf&&j.subject===subj&&boxOf(j)===nfBox&&(j.folder||'')===at))h+=`<li><span class="nfrow"><i>⚠️</i><b>${esc(j.file.name)}</b><small class="warn">${esc(j.err)}</small></span><button class="dots" data-dismiss="${j.id}">OK</button></li>`;
+  return h+'</ul></div>';
 }
-function paintNotes(){const el=$('#nfBox');if(el)el.innerHTML=nfHtml();jobs.forEach(paintJob)}
+function nfTotal(subj,box){return notes.folders.filter(f=>f.subject===subj&&boxOf(f)===box).length+[...lib.values()].filter(r=>r.nf&&r.subject===subj&&boxOf(r)===box).length+notes.files.filter(f=>f.subject===subj&&boxOf(f)===box).length}
+function paintNotes(){
+  for(const{k,n:nm}of boxList()){const b=$('#box_'+k);if(b){const n=nfTotal(cur,k);b.textContent=`📁 ${nm}${n?` (${n})`:''}`}}
+  if(!$('#nfPanel').classList.contains('open'))return;
+  $('#nfTitle').textContent=`${boxName(nfBox)} · ${cur}`;$('#nfBox').innerHTML=nfHtml();jobs.forEach(paintJob)}
+function openNf(box){if(box)nfBox=box;$('#nfPanel').classList.add('open');document.body.style.overflow='hidden';paintNotes()}
+function closeNf(){$('#nfPanel').classList.remove('open');if(!$('#vw').classList.contains('open')&&!$('#study').classList.contains('open'))document.body.style.overflow=''}
 async function nfAddFiles(list){
-  const subj=cur,folder=nfAt[subj]||'',pdf=[];let n=0;
+  const subj=cur,box=nfBox,folder=nfAt[atKey()]||'',pdf=[];let n=0;
   for(const f of list){
     if(/\.pdf$/i.test(f.name)||f.type==='application/pdf'){pdf.push(f);continue}
     const id='n'+uid();toast(`Saving ${f.name}…`);
-    try{const where=await storeFile(id,f,()=>{});notes.files.push({id,name:f.name,type:f.type||'',size:f.size,subject:subj,folder,where,added:Date.now()});n++}
+    try{const where=await storeFile(id,f,()=>{});notes.files.push({id,name:f.name,type:f.type||'',size:f.size,subject:subj,box,folder,where,added:Date.now()});n++}
     catch(e){toast(e&&e.name==='QuotaExceededError'?'Not enough space for '+f.name:'Could not save '+f.name)}
   }
   if(n){await saveNotes();toast(`${n} file${n>1?'s':''} added`)}
-  for(const f of pdf)jobs.push({kind:'new',file:f,subject:subj,cat:'lect',copy:true,ocr:prefs.ocr,nf:true,folder,id:'b'+uid(),stage:'Waiting',done:0,total:0});
+  if(list.length===1&&n===1){render();nfOpenFile(notes.files[notes.files.length-1])}
+  for(const f of pdf)jobs.push({kind:'new',file:f,subject:subj,cat:box==='lect'?'lect':'other',copy:true,ocr:prefs.ocr,nf:true,box,folder,openNow:list.length===1,id:'b'+uid(),stage:'Waiting',done:0,total:0});
   render();if(pdf.length)runJobs();
 }
 async function nfBlob(f){
@@ -1277,17 +1288,18 @@ async function nfBlob(f){
 }
 async function nfOpenFile(f){
   const file=await nfBlob(f);if(!file){toast('This file is missing. Add it again.');return}
-  const url=URL.createObjectURL(file),img=/^image\//.test(file.type)||/\.(png|jpe?g|gif|webp)$/i.test(f.name),txt=/^text\//.test(file.type)||/\.(txt|md)$/i.test(f.name);
+  if(/^image\//.test(file.type)||/\.(png|jpe?g|gif|webp|heic|heif)$/i.test(f.name)){openImg(file,f,notes.files.includes(f));return}
+  const url=URL.createObjectURL(file),img=false,txt=/^text\//.test(file.type)||/\.(txt|md)$/i.test(f.name);
   const canShare=navigator.canShare&&navigator.canShare({files:[file]});
   let body=img?`<img class="nfimg" src="${url}" alt="${esc(f.name)}">`:txt?`<pre class="nftxt">${esc((await file.text()).slice(0,200000))}</pre>`:`<p>This kind of file (${esc(f.name.split('.').pop().toUpperCase())}) opens in another app. Tap <b>Open in…</b> and pick an app such as PowerPoint, Word, Keynote or Files.</p>`;
   dialog(`<h2>${esc(f.name)}</h2>${body}<div class="row">${canShare?'<button class="btn ghost" id="nfShare" type="button">Open in… / Share</button>':''}<a class="btn ghost" href="${url}" download="${esc(f.name)}">Save</a><button class="btn" data-x>Close</button></div>`,()=>{});
   const s=$('#nfShare');if(s)s.onclick=()=>navigator.share({files:[file],title:f.name}).catch(()=>{});
 }
-function nfFolderOpts(subj,except){const bad=new Set(except?nfDesc(except):[]);const out=[`<option value="">${esc(subj)} (top)</option>`];
+function nfFolderOpts(subj,except){const bad=new Set(except?nfDesc(except):[]);const out=[`<option value="">${esc(boxName(nfBox))} (top)</option>`];
   const walk=(pid,d)=>{for(const f of nfKids(subj,pid)){if(bad.has(f.id))continue;out.push(`<option value="${f.id}">${'— '.repeat(d)}${esc(f.name)}</option>`);walk(f.id,d+1)}};walk('',1);return out.join('')}
 function nfNewFolder(){
-  const subj=cur,parent=nfAt[subj]||'';
-  dialog(`<h2>New folder</h2><label for="nfName">Folder name</label><input id="nfName" maxlength="60" placeholder="e.g. Unit 1 lectures"><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Create</button></div>`,v=>{v=(v||'').trim();if(!v)return false;notes.folders.push({id:'f'+uid(),name:v,parent,subject:subj,added:Date.now()});saveNotes();render()});
+  const subj=cur,parent=nfAt[atKey()]||'';
+  dialog(`<h2>New folder</h2><label for="nfName">Folder name</label><input id="nfName" maxlength="60" placeholder="e.g. Unit 1 lectures"><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Create</button></div>`,v=>{v=(v||'').trim();if(!v)return false;notes.folders.push({id:'f'+uid(),name:v,parent,subject:subj,box:nfBox,added:Date.now()});saveNotes();render()});
 }
 function nfFolderMenu(id){
   const f=nfFolder(id);if(!f)return;
@@ -1302,7 +1314,7 @@ async function nfDeleteFolder(f){
   for(const r of[...lib.values()])if(r.nf&&ids.has(r.folder)){const i=jobs.findIndex(j=>j.id===r.id);if(i>0)jobs.splice(i,1);await removeBook(r.id)}
   for(const x of notes.files.filter(x=>ids.has(x.folder)))await nfRemoveFile(x,true);
   notes.folders=notes.folders.filter(x=>!ids.has(x.id));
-  if(ids.has(nfAt[f.subject]))nfAt[f.subject]=f.parent||'';
+  for(const k of Object.keys(nfAt))if(ids.has(nfAt[k]))nfAt[k]=f.parent||'';
   await saveNotes();render();setStatus();
 }
 async function nfRemoveFile(f,quiet){
@@ -1319,20 +1331,20 @@ function nfFileMenu(f,isPdf){
   const sel=$('#nfMove');if(sel)sel.value=f.folder||'';
 }
 $('#nfBox').addEventListener('click',e=>{
-  const sm=e.target.closest('summary');if(sm){setTimeout(()=>{const d=$('#nfBox details');if(d)nfOpen=d.open},0);return}
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
-  if('nfgo' in d){nfAt[cur]=d.nfgo;paintNotes();return}
-  if('nfup' in d){const f=nfFolder(nfAt[cur]);nfAt[cur]=f?f.parent||'':'';paintNotes();return}
+  if('nfgo' in d){nfAt[atKey()]=d.nfgo;paintNotes();return}
+  if('nfup' in d){const f=nfFolder(nfAt[atKey()]);nfAt[atKey()]=f?f.parent||'':'';paintNotes();return}
   if('nfadd' in d){$('#nfFile').click();return}
   if('nfnew' in d){nfNewFolder();return}
   if(d.nfmenu){nfFolderMenu(d.nfmenu);return}
   if(d.nfopen){const f=notes.files.find(x=>x.id===d.nfopen);if(f)nfOpenFile(f);return}
   if(d.nffile){const f=notes.files.find(x=>x.id===d.nffile);if(f)nfFileMenu(f,false);return}
   if(d.nfpdf){const r=lib.get(d.nfpdf);if(r)nfFileMenu(r,true);return}
-  if(d.open){openBook(lib.get(d.open),{p:1,y:0});return}
+  if(d.open){nfReopen=true;closeNf();openBook(lib.get(d.open),{p:1,y:0});return}
   if(d.resume){const r=lib.get(d.resume);if(r&&!jobs.some(j=>j.id===r.id)){jobs.push({kind:'resume',rec:r,id:r.id,stage:'Waiting',done:0,total:0});render();runJobs()}return}
   if(d.dismiss){const i=failed.findIndex(j=>j.id===d.dismiss);if(i>=0)failed.splice(i,1);render();return}
 });
+$('#nfClose').onclick=closeNf;
 $('#nfFile').onchange=e=>{const l=[...e.target.files];e.target.value='';if(l.length)nfAddFiles(l)};
 
 /* ================= photos and files attached to study items; YouTube lecture links ================= */
@@ -1413,6 +1425,168 @@ $('#stBody').addEventListener('submit',async e=>{if(e.target.id!=='ytAdd')return
   if(!title){const t=await ytTitle(u);if(t){y.title=t;saveYt();if(stTab==='yt')paintStudy()}}
 });
 
+/* ================= your own folder buttons, and arranging the top buttons ================= */
+let ui={boxes:[],order:null};
+const saveUi=()=>tx('kv','readwrite',s=>s.put(ui,'ui')).catch(()=>{});
+const boxList=()=>[{k:'lect',n:'Lecture PDFs'},{k:'other',n:'Other PDFs'},...ui.boxes];
+const boxName=k=>(boxList().find(b=>b.k===k)||{n:'Folder'}).n;
+const TOOL_STATIC={fig:'#figBtn',ospe:'#ospeBtn',study:'#studyBtn',revise:'#reviseBtn'};
+const TOOL_NAME={fig:'Figures and spotters',ospe:'OSPE skills',study:'My study',revise:'Flashcards'};
+function toolOrder(){
+  const all=[...boxList().map(b=>'box:'+b.k),...Object.keys(TOOL_STATIC)];
+  const o=(ui.order||[]).filter(x=>all.includes(x));
+  for(const x of all)if(!o.includes(x)){if(x.startsWith('box:')){let i=-1;o.forEach((y,j)=>{if(y.startsWith('box:'))i=j});o.splice(i+1,0,x)}else o.push(x)}
+  return o;
+}
+function renderTools(){
+  const T=$('.tools');T.querySelectorAll('.tl.box').forEach(b=>b.remove());
+  T.appendChild($('#toolAdd'));
+  for(const id of toolOrder()){let el;
+    if(id.startsWith('box:')){const k=id.slice(4);el=document.createElement('button');el.type='button';el.className='tl box';el.dataset.box=k;el.id='box_'+k}
+    else el=$(TOOL_STATIC[id]);
+    if(el)T.appendChild(el)}
+  T.appendChild($('#toolArr'));paintNotes();
+}
+$('.tools').addEventListener('click',e=>{const b=e.target.closest('[data-box]');if(b)openNf(b.dataset.box)});
+$('#toolAdd').onclick=()=>dialog(`<h2>New folder button</h2><p class="note" style="margin:0 0 10px">It appears next to Lecture PDFs. Each subject keeps its own files in it, with subfolders, and you can add PDFs, photos or any file.</p><label for="tbName">Name</label><input id="tbName" maxlength="30" placeholder="e.g. Spotters, X-rays, Charts, Instruments"><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Create</button></div>`,v=>{
+  v=(v||'').trim();if(!v)return false;const k='c'+uid();ui.boxes.push({k,n:v});saveUi();renderTools();setTimeout(()=>openNf(k),50)});
+function arrange(){
+  const o=toolOrder(),nameOf=id=>id.startsWith('box:')?'📁 '+boxName(id.slice(4)):TOOL_NAME[id];
+  dialog(`<h2>Arrange buttons</h2><p class="note" style="margin:0 0 10px">Move buttons left or right. The order is saved.</p><ul class="arr">${o.map((id,i)=>{const k=id.startsWith('box:c')?id.slice(4):null;return`<li><span>${esc(nameOf(id))}</span><button type="button" data-mv="${i}:-1" ${i===0?'disabled':''} aria-label="Move left">◀</button><button type="button" data-mv="${i}:1" ${i===o.length-1?'disabled':''} aria-label="Move right">▶</button>${k?`<button type="button" data-bren="${k}" aria-label="Rename">✎</button><button type="button" data-bdel="${k}" aria-label="Delete">🗑</button>`:'<i></i><i></i>'}</li>`}).join('')}</ul><div class="row"><button class="btn ghost left" type="button" data-arreset>Reset order</button><button class="btn" data-x>Done</button></div>`,()=>{});
+  $('#dlgIn').onclick=e=>{
+    const m=e.target.closest('[data-mv]');if(m){const[i,d]=m.dataset.mv.split(':').map(Number);const j=i+d;if(j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];ui.order=o;saveUi();renderTools();arrange();return}
+    if(e.target.closest('[data-arreset]')){ui.order=null;saveUi();renderTools();arrange();return}
+    const r=e.target.closest('[data-bren]');if(r){const b=ui.boxes.find(x=>x.k===r.dataset.bren);if(!b)return;
+      dialog(`<h2>Rename</h2><label for="tbName">Name</label><input id="tbName" maxlength="30" value="${esc(b.n)}"><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`,v=>{v=(v||'').trim();if(!v)return false;b.n=v;saveUi();renderTools();setTimeout(arrange,50)});return}
+    const dl=e.target.closest('[data-bdel]');if(dl){const b=ui.boxes.find(x=>x.k===dl.dataset.bdel);if(!b)return;
+      const n=subjects.reduce((a,s)=>a+nfTotal(s,b.k),0);
+      dialog(`<h2>Delete “${esc(b.n)}”?</h2><p>${n?`Its ${n} folder${n>1?'s and files':' or file'} in every subject will be deleted from this app. `:''}Your original files are not touched.</p><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Delete</button></div>`,()=>{deleteBox(b.k)});return}
+  };
+}
+async function deleteBox(k){
+  for(const f of notes.folders.filter(f=>boxOf(f)===k&&!f.parent))await nfDeleteFolder(f);
+  for(const r of[...lib.values()])if(r.nf&&boxOf(r)===k){const i=jobs.findIndex(j=>j.id===r.id);if(i>0)jobs.splice(i,1);await removeBook(r.id)}
+  for(const f of notes.files.filter(f=>boxOf(f)===k))await nfRemoveFile(f,true);
+  notes.folders=notes.folders.filter(f=>boxOf(f)!==k);await saveNotes();
+  ui.boxes=ui.boxes.filter(b=>b.k!==k);if(ui.order)ui.order=ui.order.filter(x=>x!=='box:'+k);saveUi();
+  if(nfBox===k)closeNf();renderTools();render();setStatus();
+}
+$('#toolArr').onclick=arrange;
+
+/* ================= picture viewer with zoom ================= */
+let iv={f:null,file:null,url:null,z:1,fromFolder:false};
+function ivSize(){const img=$('#ivImg'),s=$('#ivScr');if(!img.naturalWidth)return;const fit=Math.min(s.clientWidth/img.naturalWidth,s.clientHeight/img.naturalHeight);img.style.width=Math.max(40,img.naturalWidth*fit*iv.z)+'px';$('#ivPct').textContent=Math.round(iv.z*100)+'%'}
+function ivZoom(z,cx,cy){
+  const s=$('#ivScr'),img=$('#ivImg'),r=s.getBoundingClientRect();cx=cx==null?s.clientWidth/2:cx;cy=cy==null?s.clientHeight/2:cy;
+  const ow=img.offsetWidth,ol=img.offsetLeft,ot=img.offsetTop,px=(s.scrollLeft+cx-ol)/ow,py=(s.scrollTop+cy-ot)/(img.offsetHeight||1);
+  iv.z=Math.max(0.5,Math.min(8,z));ivSize();
+  s.scrollLeft=img.offsetLeft+px*img.offsetWidth-cx;s.scrollTop=img.offsetTop+py*img.offsetHeight-cy;
+}
+async function openImg(file,f,fromFolder){
+  if(iv.url)URL.revokeObjectURL(iv.url);
+  iv={f,file,url:URL.createObjectURL(file),z:1,fromFolder};
+  $('#ivName').textContent=f.name;$('#ivPdf').hidden=!fromFolder;
+  $('#ivShare').hidden=!(navigator.canShare&&navigator.canShare({files:[file]}));
+  const img=$('#ivImg');img.onload=()=>{ivSize();$('#ivScr').scrollTop=0;$('#ivScr').scrollLeft=0};img.src=iv.url;
+  $('#imgv').classList.add('open');document.body.style.overflow='hidden';
+}
+function closeImg(){$('#imgv').classList.remove('open');$('#ivImg').removeAttribute('src');if(iv.url)URL.revokeObjectURL(iv.url);iv.url=null;
+  if(!$('#vw').classList.contains('open')&&!$('#study').classList.contains('open')&&!$('#nfPanel').classList.contains('open'))document.body.style.overflow=''}
+$('#ivClose').onclick=closeImg;$('#ivIn').onclick=()=>ivZoom(iv.z*1.4);$('#ivOut').onclick=()=>ivZoom(iv.z/1.4);$('#ivFit').onclick=()=>ivZoom(1);
+$('#ivShare').onclick=()=>navigator.share({files:[iv.file],title:iv.f.name}).catch(()=>{});
+$('#ivPdf').onclick=()=>imageToPdf(iv.f,iv.file);
+window.addEventListener('resize',()=>{if($('#imgv').classList.contains('open'))ivSize()});
+(()=>{const s=$('#ivScr');let st=null,lastTap=0;
+  s.addEventListener('touchstart',e=>{if(e.touches.length===2){const[a,b]=e.touches,r=s.getBoundingClientRect();st={d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),z:iv.z,cx:(a.clientX+b.clientX)/2-r.left,cy:(a.clientY+b.clientY)/2-r.top}}
+    else if(e.touches.length===1){const t=Date.now();if(t-lastTap<300){const r=s.getBoundingClientRect();ivZoom(iv.z>1.2?1:2.5,e.touches[0].clientX-r.left,e.touches[0].clientY-r.top);lastTap=0}else lastTap=t}},{passive:true});
+  s.addEventListener('touchmove',e=>{if(st&&e.touches.length===2){e.preventDefault();const[a,b]=e.touches;ivZoom(st.z*Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/st.d,st.cx,st.cy)}},{passive:false});
+  s.addEventListener('touchend',e=>{if(e.touches.length<2)st=null});
+  s.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();const r=s.getBoundingClientRect();ivZoom(iv.z*(e.deltaY<0?1.1:0.9),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+})();
+document.addEventListener('gesturestart',e=>{if(e.target.closest&&(e.target.closest('#ivScr')||e.target.closest('.scr')))e.preventDefault()});
+
+/* ================= pinch to zoom in the PDF reader ================= */
+function pinchable(pane){
+  const s=pane.scr;let st=null;
+  s.addEventListener('touchstart',e=>{if(e.touches.length===2&&pane.doc){const[a,b]=e.touches,r=s.getBoundingClientRect();st={d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),cx:(a.clientX+b.clientX)/2-r.left,cy:(a.clientY+b.clientY)/2-r.top,k:1};s.style.transformOrigin=`${st.cx}px ${st.cy}px`}},{passive:true});
+  s.addEventListener('touchmove',e=>{if(!st||e.touches.length!==2)return;e.preventDefault();const[a,b]=e.touches;st.k=Math.max(0.5/pane.zoom,Math.min(4/pane.zoom,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/st.d));s.style.transform=`scale(${st.k})`},{passive:false});
+  const end=e=>{if(!st||e.touches.length>=2)return;const k=st.k,cx=st.cx,cy=st.cy;st=null;s.style.transform='';if(Math.abs(k-1)<0.04)return;
+    const ya=s.scrollTop+cy,xf=(s.scrollLeft+cx)/(s.scrollWidth||1);let i=0;while(i+1<pane.pages.length&&pane.pages[i+1].offsetTop<=ya)i++;
+    const d0=pane.pages[i],fr=d0?(ya-d0.offsetTop)/(d0.offsetHeight||1):0;
+    pane.zoom=Math.max(0.5,Math.min(4,pane.zoom*k));pane.layout();
+    const d=pane.pages[i];if(d){s.scrollTop=d.offsetTop+fr*d.offsetHeight-cy;s.scrollLeft=xf*s.scrollWidth-cx}};
+  s.addEventListener('touchend',end);s.addEventListener('touchcancel',end);
+}
+
+/* ================= add pages to a PDF, turn a photo into a PDF ================= */
+const isPdfFile=f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf';
+const canEdit=rec=>rec&&(rec.where==='opfs'||rec.where==='idb');
+async function imgJpeg(file){
+  let src=null,w=0,h=0;
+  try{src=await createImageBitmap(file,{imageOrientation:'from-image'});w=src.width;h=src.height}catch(e){
+    src=await new Promise((res,rej)=>{const i=new Image(),u=URL.createObjectURL(file);i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('Could not read the picture '+file.name))};i.src=u});w=src.naturalWidth;h=src.naturalHeight}
+  const k=Math.min(1,2200/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,c.width,c.height);
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));c.width=0;
+  return{bytes:new Uint8Array(await b.arrayBuffer()),w:Math.round(w*k),h:Math.round(h*k)};
+}
+async function getPdfLib(){if(!window.PDFLib)await loadScript('pdf-lib.min.js');return window.PDFLib}
+async function insertFiles(doc,files,at,msg){
+  let added=0;
+  for(const f of files){msg(`Adding ${f.name}…`);
+    if(isPdfFile(f)){const o=await PDFLib.PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true});const ps=await doc.copyPages(o,o.getPageIndices());for(const pg of ps){doc.insertPage(at++,pg);added++}}
+    else{const im=await imgJpeg(f);const e=await doc.embedJpg(im.bytes);const W=595,H=Math.round(W*im.h/im.w);const pg=doc.insertPage(at++,[W,H]);pg.drawImage(e,{x:0,y:0,width:W,height:H});added++}
+    await tick();
+  }
+  return added;
+}
+let addPgFor=null;
+$('#vAddPg').onclick=async()=>{
+  const pane=activePane||panes[0],rec=pane&&pane.rec;if(!rec)return;
+  if(!canEdit(rec)){dialog(`<h2>Can't add pages here</h2><p>${rec.where==='cases'?'This PDF belongs to the MBBS Cases app.':'Only the search index of this PDF is kept in the app.'} Add it again with “Keep a copy inside the app” turned on to add pages.</p><div class="row"><button class="btn" data-x>OK</button></div>`,()=>{});return}
+  if(jobs.some(j=>j.id===rec.id)){
+    let stop=false;dialog(`<h2>One moment…</h2><p>Finishing reading this PDF first. It goes on by itself.</p><div class="row"><button class="btn ghost" data-x>Cancel</button></div>`,()=>{});
+    $('#dlg').addEventListener('click',e=>{if(e.target.closest('[data-x]')||e.target===$('#dlg'))stop=true},{once:true});
+    while(jobs.some(j=>j.id===rec.id)&&!stop)await new Promise(r=>setTimeout(r,400));
+    if(stop||!$('#dlg').classList.contains('open'))return;
+  }
+  const p=pane.curPage(),n=pane.pages.length;
+  dialog(`<h2>Add pages</h2><p class="note" style="margin:0 0 12px">To “${esc(rec.name)}”. Choose PDFs, photos or scans (you can pick several). Where should the new pages go?</p><div class="row" style="justify-content:stretch;flex-wrap:wrap"><button class="btn ghost" type="button" data-apw="${p}" style="flex:1">After page ${p}</button><button class="btn" type="button" data-apw="${n}" style="flex:1">At the end (after page ${n})</button></div><div class="row"><button class="btn ghost" data-x>Cancel</button></div>`,()=>{});
+  $('#dlgIn').onclick=e=>{const b=e.target.closest('[data-apw]');if(!b)return;addPgFor={rec,pane,after:+b.dataset.apw};$('#dlg').classList.remove('open');$('#addPgFile').click()};
+};
+$('#addPgFile').onchange=e=>{const l=[...e.target.files];e.target.value='';if(l.length&&addPgFor)addPages(addPgFor,l)};
+async function addPages({rec,pane,after},files){
+  dialog(`<h2>Adding pages…</h2><p id="apMsg">Getting ready…</p>`,()=>false);const msg=t=>{const m=$('#apMsg');if(m)m.textContent=t};
+  try{
+    const L=await getPdfLib(),src=await storedFile(rec);if(!src)throw new Error('This PDF is missing.');
+    msg('Opening the PDF…');const doc=await L.PDFDocument.load(await src.arrayBuffer(),{ignoreEncryption:true});
+    after=Math.max(0,Math.min(after,doc.getPageCount()));
+    const added=await insertFiles(doc,files,after,msg);if(!added)throw new Error('No pages could be read from those files.');
+    msg('Saving…');const out=await doc.save(),file=new File([out],rec.fname||rec.name+'.pdf',{type:'application/pdf'});
+    if(await freeSpace()<file.size*1.1+50e6)throw Object.assign(new Error('Not enough space on this device.'),{name:'QuotaExceededError'});
+    if(pane.rec===rec)pane.rec=null;
+    if(docCache.has(rec.id)){try{docCache.get(rec.id).destroy()}catch(_){}docCache.delete(rec.id)}
+    mem.file.delete(rec.id);bookCache.delete(rec.id);for(const k of[...chunkCache.keys()])if(k.startsWith(rec.id+':'))chunkCache.delete(k);
+    rec.where=await storeFile(rec.id,file,(d,t)=>msg(`Saving ${fmtSize(d)} of ${fmtSize(t)}`));
+    for(const m of marks.values())if(m.bid===rec.id&&m.p>after){m.p+=added;tx('marks','readwrite',s=>s.put(m,m.id)).catch(()=>{})}
+    rec.size=file.size;rec.pages=doc.getPageCount();rec.next=Math.min(rec.next||after+1,after+1);rec.status='indexing';delete rec.err;await saveMeta(rec);
+    $('#dlg').classList.remove('open');
+    await pane.open(rec,{p:after+1,y:0});
+    toast(`${added} page${added>1?'s':''} added`);
+    jobs.push({kind:'resume',rec,id:rec.id,stage:'Waiting',done:0,total:0});render();runJobs();
+  }catch(e){console.error(e);dialog(`<h2>Could not add pages</h2><p>${esc(errText(e))}</p><div class="row"><button class="btn" data-x>OK</button></div>`,()=>{})}
+}
+async function imageToPdf(f,file){
+  try{
+    toast('Making a PDF…');const L=await getPdfLib(),doc=await L.PDFDocument.create();
+    await insertFiles(doc,[file],0,()=>{});const out=await doc.save();
+    const pf=new File([out],f.name.replace(/\.[^.]+$/,'')+'.pdf',{type:'application/pdf'});
+    closeImg();
+    jobs.push({kind:'new',file:pf,subject:f.subject,cat:boxOf(f)==='lect'?'lect':'other',copy:true,ocr:prefs.ocr,nf:true,box:boxOf(f),folder:f.folder||'',openNow:true,id:'b'+uid(),stage:'Waiting',done:0,total:0});
+    await nfRemoveFile(f);runJobs();
+  }catch(e){console.error(e);toast('Could not make a PDF from this picture')}
+}
+
 $('#results').addEventListener('click',e=>{
   const f=e.target.closest('[data-f]');if(f){catFilter=f.dataset.f;paintResults();return}
   if(e.target.closest('[data-moret]')){showTopics+=20;paintResults();return}
@@ -1435,7 +1609,7 @@ $('#vNight').onclick=()=>{prefs.night=((prefs.night||0)+1)%3;savePrefs();applyNi
 $('#vSpeak').onclick=speakToggle;
 $('#panes').addEventListener('click',e=>{const b=e.target.closest('[data-pk]');if(!b)return;const pane=panes.find(p=>p.el.contains(b));if(pane)openInPane(pane,lib.get(b.dataset.pk))});
 window.addEventListener('popstate',()=>{if(location.hash!=='#reader')closeReader(true)});
-document.addEventListener('keydown',e=>{if(e.key!=='Escape'||$('#dlg').classList.contains('open'))return;if(!$('#selbar').hidden){hideSel();return}if($('#sum').classList.contains('open')){closeSummary();return}if($('#study').classList.contains('open')){closeStudy();return}closeReader()});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape'||$('#dlg').classList.contains('open'))return;if($('#imgv').classList.contains('open')){closeImg();return}if(!$('#selbar').hidden){hideSel();return}if($('#nfPanel').classList.contains('open')&&!$('#vw').classList.contains('open')){closeNf();return}if($('#sum').classList.contains('open')){closeSummary();return}if($('#study').classList.contains('open')){closeStudy();return}closeReader()});
 let rzt=0,lastW=innerWidth;window.addEventListener('resize',()=>{if(!$('#vw').classList.contains('open')||innerWidth===lastW)return;lastW=innerWidth;clearTimeout(rzt);rzt=setTimeout(()=>panes.forEach(p=>p.relayout()),250)});
 /* study panel */
 $('#stClose').onclick=closeStudy;
@@ -1452,6 +1626,7 @@ $('#stBody').addEventListener('click',e=>{
   const ts=t.closest('[data-ts]');if(ts){const tp=tracker.get(ts.dataset.ts);tp.status=(tp.status+1)%STATUS.length;tp.last=Date.now();saveTopic(tp);paintStudy();return}
   const tm=t.closest('[data-tm]');if(tm){editTopic(tracker.get(tm.dataset.tm));return}
   const tq=t.closest('[data-tq]');if(tq){const tp=tracker.get(tq.dataset.tq);closeStudy();if(tp.subject!==cur&&subjects.includes(tp.subject)){cur=tp.subject;render()}$('#q').value=tp.name;runSearch();window.scrollTo(0,0);return}
+  const th=t.closest('[data-theme]');if(th){prefs.theme=th.dataset.theme;savePrefs();applyTheme();paintStudy();return}
   const bk=t.closest('[data-bk]');if(bk){makeBackup(bk.dataset.bk);return}
   if(t.id==='rsBtn'){$('#rsFile').click();return}
 });
@@ -1606,7 +1781,7 @@ $('#ospeBtn').onclick=()=>{stSkSys='all';openStudy('skills')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#viva').classList.contains('open')&&!$('#dlg').classList.contains('open')){e.stopImmediatePropagation();closeViva()}},true);
 
 
-function dialog(html,onOk,onRm){const d=$('#dlg');$('#dlgIn').onclick=null;$('#dlgIn').innerHTML=html;d.classList.add('open');const inp=d.querySelector('input:not([type=checkbox]):not([data-skip])');(inp||d.querySelector('[data-ok]')||d.querySelector('button')).focus();
+function dialog(html,onOk,onRm){const d=$('#dlg');$('#dlgIn').onclick=null;$('#dlgIn').innerHTML=html;d.classList.add('open');const inp=d.querySelector('input:not([type=checkbox]):not([data-skip])');const fe=inp||d.querySelector('[data-ok]')||d.querySelector('button');if(fe)fe.focus();
   const close=()=>{d.classList.remove('open');d.onclick=null;d.onkeydown=null};
   d.onclick=e=>{if(e.target===d||e.target.closest('[data-x]'))close();else if(e.target.closest('[data-rm]')){close();onRm&&onRm()}else if(e.target.closest('[data-ok]')){if(onOk(inp&&inp.value)!==false)close()}};
   d.onkeydown=e=>{if(e.key==='Escape')close();if(e.key==='Enter'&&e.target.id==='mYear'){e.preventDefault();$('#mYearAdd').click();return}if(e.key==='Enter'&&inp&&e.target===inp){e.preventDefault();if(onOk(inp.value)!==false)close()}}}
