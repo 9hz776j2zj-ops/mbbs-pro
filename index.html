@@ -212,6 +212,7 @@ h2 .x{font:600 13px/1 system-ui,sans-serif;border:0;background:none;color:var(--
 a.hit{text-decoration:none;color:inherit}
 .tl.add{font-size:20px;font-weight:800;min-width:44px;padding:0 12px;background:#ffffffa0}
 .tl.arrb{opacity:.85}
+.vw.vtop{z-index:35}body.rtop .dlg{z-index:36}
 .ov.iv{z-index:32;background:#111}.ov.iv .ovbar{background:var(--bg)}
 .ov.iv .ovbar h2{font-size:16px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ivs{flex:1;overflow:auto;display:flex;-webkit-overflow-scrolling:touch}
@@ -301,6 +302,12 @@ details.sk>summary small{font-weight:400;color:var(--mut);font-size:13px}
 details[open]>summary{border-bottom:1px solid var(--line)}
 details.sk ol{margin:10px 14px 10px 0;padding-left:34px;line-height:1.5}
 details.sk ol li{margin-bottom:6px}
+ul.skv{list-style:none;margin:0 14px 10px;padding:0;display:grid;gap:6px}
+ul.skv li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:6px;background:var(--bg)}
+ul.skv a{flex:1;display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;min-width:0;font-weight:600}
+ul.skv a span{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+ul.skv img,ul.skv .ytph{width:96px;height:54px;object-fit:cover;border-radius:6px;flex:none;background:#0002;display:grid;place-items:center}
+ul.skv .x{border:0;background:transparent;color:var(--mut);min-width:40px;min-height:40px;font-size:16px}
 details.sk .row,details.vq .row{padding:0 14px 12px;gap:6px}
 details.vq>summary{font-weight:500;line-height:1.45;display:block}
 details.vq .blank{display:inline-block;border-bottom:2px solid var(--brand2);color:transparent;min-width:3ch}
@@ -379,7 +386,7 @@ details.vq .ans{padding:10px 14px;border-left:4px solid var(--hl);margin:10px 14
 </div>
 
 <div class="ov iv" id="imgv" role="dialog" aria-modal="true" aria-label="Picture">
-  <div class="ovbar"><h2 id="ivName"></h2><button class="btn ghost sm" id="ivOut" type="button" aria-label="Zoom out">−</button><span id="ivPct" class="pill">100%</span><button class="btn ghost sm" id="ivIn" type="button" aria-label="Zoom in">+</button><button class="btn ghost sm" id="ivFit" type="button">Fit</button><button class="btn ghost sm" id="ivPdf" type="button">Make PDF to add pages</button><button class="btn ghost sm" id="ivShare" type="button">Share</button><button class="btn sm" id="ivClose" type="button">✕ Close</button></div>
+  <div class="ovbar"><h2 id="ivName"></h2><button class="btn ghost sm" id="ivOut" type="button" aria-label="Zoom out">−</button><span id="ivPct" class="pill">100%</span><button class="btn ghost sm" id="ivIn" type="button" aria-label="Zoom in">+</button><button class="btn ghost sm" id="ivFit" type="button">Fit</button><button class="btn ghost sm" id="ivWrite" type="button">✏️ Write on it</button><button class="btn ghost sm" id="ivPdf" type="button">Make PDF to add pages</button><button class="btn ghost sm" id="ivShare" type="button">Share</button><button class="btn sm" id="ivClose" type="button">✕ Close</button></div>
   <div class="ivs" id="ivScr"><img id="ivImg" alt=""></div>
 </div>
 <div class="ov" id="nfPanel" role="dialog" aria-modal="true" aria-label="Folders">

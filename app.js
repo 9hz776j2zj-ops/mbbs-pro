@@ -155,6 +155,7 @@ async function storedFile(rec){
   if(rec.where==='opfs'&&OPFS)try{f=await(await OPFS.getFileHandle(rec.id+'.pdf')).getFile()}catch(e){}
   else if(rec.where==='idb')f=await tx('file','readonly',s=>s.get(rec.id));
   else if(rec.where==='cases')f=await casesFile(rec.id);
+  else if(rec.where==='att')f=await attPdf(rec.att);
   if(f)mem.file.set(rec.id,f);return f;
 }
 // a PDF kept by the MBBS Cases app (same web address account): read it from there, never copy or delete it
@@ -463,7 +464,7 @@ async function importOld(r,ix,where){
   const rec={id:r.id,name:r.name,fname:r.name+'.pdf',subject:r.subject||'Medicine',cat:'case',size:r.size||0,added:r.added||Date.now(),where,ocr:true,status:'ready',next:n+1,pages:n,scanned:!!r.scanned,ocrPages:r.ocrPages||0};
   await saveMeta(rec);lib.set(rec.id,rec);if(!subjects.includes(rec.subject))subjects.push(rec.subject);
 }
-let clin={skills:{},pf:{}};
+let clin={skills:{},pf:{},my:[],vids:{},ovr:{}};
 const saveClin=()=>tx('kv','readwrite',s=>s.put(clin,'clin')).catch(()=>{});
 
 /* ================= start-up ================= */
@@ -481,7 +482,7 @@ async function init(){
   try{const u=await tx('kv','readonly',o=>o.get('ui'));if(u)ui=Object.assign({boxes:[],order:null},u)}catch(e){}
   try{const a=await tx('kv','readonly',o=>o.get('att'));if(a&&typeof a==='object')att=a}catch(e){}
   try{const y=await tx('kv','readonly',o=>o.get('ytl'));if(Array.isArray(y))ytl=y}catch(e){}
-  try{const c=await tx('kv','readonly',o=>o.get('clin'));if(c)clin=Object.assign({skills:{},pf:{}},c)}catch(e){}
+  try{const c=await tx('kv','readonly',o=>o.get('clin'));if(c)clin=Object.assign({skills:{},pf:{},my:[],vids:{},ovr:{}},c)}catch(e){}
   if(!subjects.includes(cur))cur=subjects[0]||'Medicine';
   renderTools();render();setStatus();
   // carry on with books whose reading was interrupted
@@ -671,6 +672,9 @@ function closeReader(fromPop){
   relinkFor=null;
   if(!fromPop&&location.hash==='#reader')history.back();
   if(nfReopen){nfReopen=false;openNf()}
+  $('#vw').classList.remove('vtop');document.body.classList.remove('rtop');
+  for(const pn of panes)if(pn.rec&&pn.rec.where==='att'){pn.rec=null;pn.scr.innerHTML=''}
+  if(afterReader){const f=afterReader;afterReader=null;f()}
 }
 async function openBook(rec,target,targets,pane){
   openReader();pane=pane||panes[0];setActive(pane);$('#vAddPg').hidden=!canEdit(rec);await pane.open(rec,target,targets);
@@ -796,6 +800,7 @@ class Pane{
   async onTap(e){
     if(e.target.closest('.relinkOne')){$('#relinkFile').click();return}
     if(inkOn)return;
+    if(this.rec&&this.rec.where==='att'){toast('Tap ✏️ Write to write or highlight on it');return}
     const mk=e.target.closest('.mk,.bm');if(mk){const m=marks.get(mk.dataset.id);if(m)editMark(m);return}
     const d=e.target.closest('.pg_');if(!d||!this.rec)return;
     const p=+d.dataset.p,r=d.getBoundingClientRect(),y=(e.clientY-r.top)/this.scale,x=(e.clientX-r.left)/this.scale;
@@ -1112,7 +1117,7 @@ async function restore(file){
       if(!head){if(o.app!=='mbbs-clinical-pro')throw new Error('This is not a backup from MBBS Clinical Pro.');head=o;kind=o.kind;continue}
       let{s,k,v}=o;
       if(s==='kv'&&String(k).startsWith('ink:')){pendingInk.push([String(k).slice(4),v]);continue}
-      if(s==='kv'){if(k==='subjects'&&Array.isArray(v)){for(const x of v)if(!subjects.includes(x))subjects.push(x);await saveSubjects()}if(k==='ui'&&v&&Array.isArray(v.boxes)){for(const b of v.boxes)if(!ui.boxes.some(x=>x.k===b.k))ui.boxes.push(b);if(!ui.order&&v.order)ui.order=v.order;saveUi();renderTools()}if(k==='ytl'&&Array.isArray(v)){for(const y of v)if(!ytl.some(x=>x.id===y.id))ytl.push(y);await saveYt()}if(k==='notes'&&v&&Array.isArray(v.folders)){for(const f of v.folders)if(!nfFolder(f.id))notes.folders.push(f);await saveNotes()}if(k==='clin'&&v){Object.assign(clin.skills,v.skills||{});for(const[pk,pv]of Object.entries(v.pf||{}))clin.pf[pk]=pv;await saveClin()}continue}
+      if(s==='kv'){if(k==='subjects'&&Array.isArray(v)){for(const x of v)if(!subjects.includes(x))subjects.push(x);await saveSubjects()}if(k==='ui'&&v&&Array.isArray(v.boxes)){for(const b of v.boxes)if(!ui.boxes.some(x=>x.k===b.k))ui.boxes.push(b);if(!ui.order&&v.order)ui.order=v.order;saveUi();renderTools()}if(k==='ytl'&&Array.isArray(v)){for(const y of v)if(!ytl.some(x=>x.id===y.id))ytl.push(y);await saveYt()}if(k==='notes'&&v&&Array.isArray(v.folders)){for(const f of v.folders)if(!nfFolder(f.id))notes.folders.push(f);await saveNotes()}if(k==='clin'&&v){Object.assign(clin.skills,v.skills||{});for(const x of v.my||[])if(!clin.my.some(y=>y.id===x.id))clin.my.push(x);for(const[sk,L]of Object.entries(v.vids||{})){const h=clin.vids[sk]||(clin.vids[sk]=[]);for(const x of L)if(!h.some(y=>y.u===x.u))h.push(x)}for(const[sk,o]of Object.entries(v.ovr||{}))if(!clin.ovr[sk])clin.ovr[sk]=o;for(const[pk,pv]of Object.entries(v.pf||{}))clin.pf[pk]=pv;await saveClin()}continue}
       if(s==='meta'){
         const local=[...lib.values()].find(r=>r.id===v.id)||[...lib.values()].find(r=>r.size===v.size&&r.name===v.name);
         if(local){idMap.set(v.id,local.id);continue}
@@ -1291,9 +1296,30 @@ async function nfBlob(f){
   if(!b)try{b=await tx('file','readonly',s=>s.get(f.id))}catch(e){}
   return b?new File([b],f.name,{type:f.type||b.type||''}):null;
 }
-async function nfOpenFile(f){
+const isImgName=(f,file)=>/^image\//.test((file&&file.type)||f.type||'')||/\.(png|jpe?g|gif|webp|heic|heif)$/i.test(f.name);
+// a photo or PDF that is not a book: shown in the reader as a PDF, so you can zoom and write on it
+async function attPdf(f){
+  const file=await nfBlob(f);if(!file)return null;
+  if(isPdfFile(file))return file;
+  if(!isImgName(f,file))return null;
+  const L=await getPdfLib(),doc=await L.PDFDocument.create();await insertFiles(doc,[file],0,()=>{});
+  return new File([await doc.save()],f.name.replace(/\.[^.]+$/,'')+'.pdf',{type:'application/pdf'});
+}
+let afterReader=null;
+async function openAttach(f,o){
+  o=o||{};toast('Opening…');
+  const rec={id:f.id,name:f.name.replace(/\.[^.]+$/,''),where:'att',att:f,subject:f.subject||cur};
+  mem.file.delete(f.id);
+  try{const pf=await storedFile(rec);if(!pf){toast('This file is missing. Add it again.');return}}catch(e){console.error(e);toast('Could not open '+f.name);return}
+  $('#dlg').classList.remove('open');afterReader=o.back||null;$('#vw').classList.add('vtop');document.body.classList.add('rtop');
+  await openBook(rec,{p:1,y:0});
+  if(o.write&&!inkOn)setInk(true);else if(!inkOn)toast('Tap ✏️ Write to write or highlight on it');
+}
+async function nfOpenFile(f,back){
   const file=await nfBlob(f);if(!file){toast('This file is missing. Add it again.');return}
-  if(/^image\//.test(file.type)||/\.(png|jpe?g|gif|webp|heic|heif)$/i.test(f.name)){openImg(file,f,notes.files.includes(f));return}
+  const inFolder=notes.files.includes(f);
+  if(!inFolder&&(isPdfFile(file)||isImgName(f,file))){openAttach(f,{back});return}
+  if(isImgName(f,file)){openImg(file,f,inFolder);return}
   const url=URL.createObjectURL(file),img=false,txt=/^text\//.test(file.type)||/\.(txt|md)$/i.test(f.name);
   const canShare=navigator.canShare&&navigator.canShare({files:[file]});
   let body=img?`<img class="nfimg" src="${url}" alt="${esc(f.name)}">`:txt?`<pre class="nftxt">${esc((await file.text()).slice(0,200000))}</pre>`:`<p>This kind of file (${esc(f.name.split('.').pop().toUpperCase())}) opens in another app. Tap <b>Open in…</b> and pick an app such as PowerPoint, Word, Keynote or Files.</p>`;
@@ -1323,7 +1349,7 @@ async function nfDeleteFolder(f){
   await saveNotes();render();setStatus();
 }
 async function nfRemoveFile(f,quiet){
-  notes.files=notes.files.filter(x=>x.id!==f.id);
+  notes.files=notes.files.filter(x=>x.id!==f.id);inkDrop(f.id);
   try{await tx('file','readwrite',s=>s.delete(f.id))}catch(e){}
   if(OPFS)try{await OPFS.removeEntry(f.id+'.pdf')}catch(e){}
   if(!quiet){await saveNotes();render();setStatus()}
@@ -1369,17 +1395,17 @@ async function fillThumbs(root){
     el.innerHTML=h;
   }
 }
-async function attDrop(k){const fs=att[k];if(!fs)return;delete att[k];for(const f of fs){try{await tx('file','readwrite',s=>s.delete(f.id))}catch(e){}if(OPFS)try{await OPFS.removeEntry(f.id+'.pdf')}catch(e){}}saveAtt()}
+async function attDrop(k){const fs=att[k];if(!fs)return;delete att[k];for(const f of fs){inkDrop(f.id);try{await tx('file','readwrite',s=>s.delete(f.id))}catch(e){}if(OPFS)try{await OPFS.removeEntry(f.id+'.pdf')}catch(e){}}saveAtt()}
 function attDialog(k,label){
   attKey=k;attLabel=label||attLabel;const fs=att[k]||[];
   dialog(`<h2>📎 Photos and files</h2>${attLabel?`<p class="note" style="margin:0 0 10px">${esc(attLabel)}</p>`:''}<div class="attth big" data-attth="${esc(k)}">${fs.length?'':'<p class="note">Nothing attached yet. Add a photo of your handwritten notes, a ward photo, an X-ray, slides or any file.</p>'}</div>${fs.length?`<ul class="attl">${fs.map(f=>`<li><button type="button" class="nfrow" data-ao="${f.id}" data-ak="${esc(k)}"><i>${nfIcon(f.name)}</i><b>${esc(f.name)}</b><small>${fmtSize(f.size||0)}</small></button><button type="button" class="dots" data-adel="${f.id}" aria-label="Delete ${esc(f.name)}">✕</button></li>`).join('')}</ul>`:''}<div class="row"><button class="btn ghost" type="button" data-aadd>+ Add photo or file</button><button class="btn" data-x>Done</button></div>`,()=>{});
   fillThumbs($('#dlgIn'));
   $('#dlgIn').onclick=async e=>{
     if(e.target.closest('[data-aadd]')){$('#attFile').click();return}
-    const o=e.target.closest('[data-ao]');if(o){const f=(att[o.dataset.ak]||[]).find(x=>x.id===o.dataset.ao);if(f)nfOpenFile(f);return}
+    const o=e.target.closest('[data-ao]');if(o){const f=(att[o.dataset.ak]||[]).find(x=>x.id===o.dataset.ao);if(f){const ak=o.dataset.ak,al=attLabel;nfOpenFile(f,()=>attDialog(ak,al))}return}
     const d=e.target.closest('[data-adel]');if(d){const f=(att[k]||[]).find(x=>x.id===d.dataset.adel);if(!f)return;
       att[k]=att[k].filter(x=>x.id!==f.id);if(!att[k].length)delete att[k];await saveAtt();
-      try{await tx('file','readwrite',s=>s.delete(f.id))}catch(_){}if(OPFS)try{await OPFS.removeEntry(f.id+'.pdf')}catch(_){}
+      try{await tx('file','readwrite',s=>s.delete(f.id))}catch(_){}if(OPFS)try{await OPFS.removeEntry(f.id+'.pdf')}catch(_){}inkDrop(f.id);
       attDialog(k);attRefresh();return}
   };
 }
@@ -1500,6 +1526,7 @@ function closeImg(){$('#imgv').classList.remove('open');$('#ivImg').removeAttrib
 $('#ivClose').onclick=closeImg;$('#ivIn').onclick=()=>ivZoom(iv.z*1.4);$('#ivOut').onclick=()=>ivZoom(iv.z/1.4);$('#ivFit').onclick=()=>ivZoom(1);
 $('#ivShare').onclick=()=>navigator.share({files:[iv.file],title:iv.f.name}).catch(()=>{});
 $('#ivPdf').onclick=()=>imageToPdf(iv.f,iv.file);
+$('#ivWrite').onclick=()=>{const f=iv.f;closeImg();openAttach(f,{write:true,back:()=>nfOpenFile(f)})};
 window.addEventListener('resize',()=>{if($('#imgv').classList.contains('open'))ivSize()});
 (()=>{const s=$('#ivScr');let st=null,lastTap=0;
   s.addEventListener('touchstart',e=>{if(e.touches.length===2){const[a,b]=e.touches,r=s.getBoundingClientRect();st={d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),z:iv.z,cx:(a.clientX+b.clientX)/2-r.left,cy:(a.clientY+b.clientY)/2-r.top}}
@@ -1660,25 +1687,55 @@ function sysFor(q){
   for(const[k,set]of Object.entries(SYSW)){let n=0;for(const t of tk)if(set.has(t))n++;if(n)sc.push([k,n])}
   sc.sort((a,b)=>b[1]-a[1]);const r=sc.map(x=>x[0]);return r.length?r:(CL.SUBJ_SYS[cur]||['gen']);
 }
+// built-in skills (with your own edits) plus the skills you added
+const skOf=k=>{const o=clin.ovr&&clin.ovr[k.id];return o?Object.assign({},k,o,{edited:1}):k};
+const allSkills=()=>CL.SKILLS.map(skOf).concat((clin.my||[]).map(k=>Object.assign({mine:1},k)));
+const skById=id=>allSkills().find(k=>k.id===id);
+const skSysName=s=>s==='my'?'My skills':(CL.SYSNAME[s]||'My skills');
 function skillsFor(q){
-  const tk=toks(q).filter(t=>!STOP.has(t)&&!SOFT.has(t)),sc=[];
-  CL.SKILLS.forEach((k,i)=>{let n=0;for(const t of tk)if(SKW[i].has(t))n++;if(n)sc.push([k,n])});
+  const tk=toks(q).filter(t=>!STOP.has(t)&&!SOFT.has(t)),sc=[],AS=allSkills();
+  AS.forEach((k,i)=>{const W=i<SKW.length&&!k.edited?SKW[i]:new Set(toks((k.tags||'')+' '+k.n).filter(t=>!STOP.has(t)));let n=0;for(const t of tk)if(W.has(t))n++;if(n)sc.push([k,n])});
   sc.sort((a,b)=>b[1]-a[1]);const out=sc.map(x=>x[0]);
-  const top=sysFor(q)[0];for(const k of CL.SKILLS)if(out.length<8&&k.sys===top&&!out.includes(k))out.push(k);
+  const top=sysFor(q)[0];for(const k of AS)if(out.length<8&&k.sys===top&&!out.includes(k))out.push(k);
   return out.slice(0,8);
 }
 function skillCard(k,open){
-  const done=clin.skills[k.id];
-  return`<details class="sk"${open?' open':''}><summary><span>${esc(k.n)}</span><small>${esc(CL.SYSNAME[k.sys]||'')}${done?' · <b class="ok">Practised ✓</b>':''}</small></summary><ol>${k.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol><div class="row" style="justify-content:flex-start"><button class="btn ghost sm" type="button" data-skfind="${esc(k.n)}">Find in my books</button>${ytLink(k.n+' demonstration','Video')}<button class="btn ${done?'ghost ':''}sm" type="button" data-skdone="${k.id}">${done?'Practised ✓':'Mark as practised'}</button>${attChip('sk:'+k.id,k.n)}</div>${attThumbs('sk:'+k.id)}</details>`;
+  const done=clin.skills[k.id],vids=(clin.vids&&clin.vids[k.id])||[];
+  const vh=vids.length?`<ul class="skv">${vids.map((v,i)=>{const id=ytIdOf(v.u);return`<li><a href="${esc(v.u)}" target="_blank" rel="noopener">${id?`<img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy">`:'<span class="ytph">▶</span>'}<span>${esc(v.t||'YouTube video')}</span></a><button type="button" class="x" data-skvdel="${k.id}:${i}" aria-label="Remove this video">✕</button></li>`}).join('')}</ul>`:'';
+  return`<details class="sk" data-skid="${k.id}"${open?' open':''}><summary><span>${esc(k.n)}</span><small>${esc(skSysName(k.sys))}${k.mine?' · added by you':k.edited?' · your steps':''}${vids.length?` · ▶ ${vids.length} video${vids.length>1?'s':''}`:''}${done?' · <b class="ok">Practised ✓</b>':''}</small></summary><ol>${k.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>${vh}<div class="row" style="justify-content:flex-start"><button class="btn ghost sm" type="button" data-skfind="${esc(k.n)}">Find in my books</button>${ytLink(k.n+' demonstration','Search videos')}<button class="btn ghost sm" type="button" data-skyt="${k.id}">▶ + YouTube link</button>${attChip('sk:'+k.id,k.n)}<button class="btn ghost sm" type="button" data-skedit="${k.id}">✎ Edit</button><button class="btn ${done?'ghost ':''}sm" type="button" data-skdone="${k.id}">${done?'Practised ✓':'Mark as practised'}</button></div>${attThumbs('sk:'+k.id)}</details>`;
 }
 let stSkSys='all',stPf=null;
 function skillsHtml(){
-  const have=CL.SYSORDER.filter(s=>CL.SKILLS.some(k=>k.sys===s));
-  const list=CL.SKILLS.filter(k=>stSkSys==='all'||k.sys===stSkSys);
-  const nDone=CL.SKILLS.filter(k=>clin.skills[k.id]).length;
-  return`<p class="note" style="margin:0 0 10px">Demonstration skills for ward OSPE and viva. Tap one to see the steps. These are standard teaching steps: follow the method your college teaches. ${nDone} of ${CL.SKILLS.length} practised.</p>
-  <div class="filters">${[['all','All'],...have.map(s=>[s,CL.SYSNAME[s].replace(/ \(.*\)/,'')])].map(([k,n])=>`<button type="button" data-sks="${k}" aria-pressed="${stSkSys===k}">${esc(n)}</button>`).join('')}</div>
+  const AS=allSkills(),have=CL.SYSORDER.filter(s=>AS.some(k=>k.sys===s)).concat(AS.some(k=>k.sys==='my')?['my']:[]);
+  if(stSkSys!=='all'&&!have.includes(stSkSys))stSkSys='all';
+  const list=AS.filter(k=>stSkSys==='all'||k.sys===stSkSys);
+  const nDone=AS.filter(k=>clin.skills[k.id]).length;
+  return`<p class="note" style="margin:0 0 10px">Demonstration skills for ward OSPE and viva. Tap one to see the steps. These are standard teaching steps: tap <b>✎ Edit</b> to change them to the method your college teaches. ${nDone} of ${AS.length} practised.</p>
+  <div class="rtools" style="margin:0 0 10px"><button class="btn sm" type="button" data-skadd>+ Add a skill</button></div>
+  <div class="filters">${[['all','All'],...have.map(s=>[s,skSysName(s).replace(/ \(.*\)/,'')])].map(([k,n])=>`<button type="button" data-sks="${k}" aria-pressed="${stSkSys===k}">${esc(n)}</button>`).join('')}</div>
   ${list.map(k=>skillCard(k)).join('')}`;
+}
+function skRefresh(el,id){const d=el&&el.closest('details.sk'),k=skById(id);if(d&&k&&d.isConnected){const w=document.createElement('div');w.innerHTML=skillCard(k,true);d.replaceWith(w.firstChild)}else if(stTab==='skills'&&$('#study').classList.contains('open'))paintStudy()}
+function skEdit(k,el){
+  const sysOpts=CL.SYSORDER.filter(s=>CL.SYSNAME[s]).map(s=>[s,CL.SYSNAME[s]]).concat([['my','My skills']]);
+  const cur0=k?k.sys:(stSkSys!=='all'?stSkSys:'my'),base=k&&!k.mine?CL.SKILLS.find(x=>x.id===k.id):null;
+  dialog(`<h2>${k?'Edit skill':'Add a skill'}</h2><label for="skN">Skill name</label><input id="skN" maxlength="120" value="${esc(k?k.n:'')}" placeholder="e.g. Measuring the JVP"><label for="skS">Section</label><select id="skS">${sysOpts.map(([v,n])=>`<option value="${v}"${v===cur0?' selected':''}>${esc(n)}</option>`).join('')}</select><label for="skT">Steps: one step on each line</label><textarea id="skT" rows="9" placeholder="Introduce yourself and take consent&#10;Position the patient at 45°&#10;…">${esc(k?k.steps.join('\n'):'')}</textarea><div class="row">${k&&k.mine?'<button class="btn ghost left" data-rm>Delete skill</button>':''}${k&&k.edited?'<button class="btn ghost left" data-rm>Back to original steps</button>':''}<button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`,
+    ()=>{const n=$('#skN').value.trim(),steps=$('#skT').value.split('\n').map(x=>x.replace(/^\s*(\d+[.)]|[-•*])\s*/,'').trim()).filter(Boolean),sys=$('#skS').value;
+      if(!n){toast('Type a name for the skill');$('#skN').focus();return false}if(!steps.length){toast('Type at least one step');$('#skT').focus();return false}
+      if(!k){const nk={id:'u'+uid(),n,sys,steps,tags:''};clin.my.push(nk);saveClin();stSkSys='all';if($('#study').classList.contains('open')&&stTab==='skills'){paintStudy();setTimeout(()=>{const d=document.querySelector(`details.sk[data-skid="${nk.id}"]`);if(d){d.open=true;d.scrollIntoView({block:'center'})}},50)}toast('Skill added');return}
+      if(k.mine){const m=clin.my.find(x=>x.id===k.id);Object.assign(m,{n,sys,steps})}
+      else{const same=base&&base.n===n&&base.sys===sys&&base.steps.join('\n')===steps.join('\n');if(same)delete clin.ovr[k.id];else clin.ovr[k.id]={n,sys,steps}}
+      saveClin();skRefresh(el,k.id);toast('Saved')},
+    ()=>{if(!k)return;if(k.mine){dialog(`<h2>Delete “${esc(k.n)}”?</h2><p>Its videos and attachments are removed too.</p><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Delete</button></div>`,()=>{clin.my=clin.my.filter(x=>x.id!==k.id);delete clin.vids[k.id];delete clin.skills[k.id];attDrop('sk:'+k.id);saveClin();const d=el&&el.closest('details.sk');if(d)d.remove();else paintStudy();toast('Skill deleted')})}
+      else{delete clin.ovr[k.id];saveClin();skRefresh(el,k.id);toast('Original steps are back')}});
+}
+function skAddVid(id,el){
+  const k=skById(id);if(!k)return;
+  dialog(`<h2>Add a YouTube video</h2><p class="note" style="margin:0 0 10px">For <b>${esc(k.n)}</b>. In YouTube tap <b>Share › Copy link</b>, then paste it here. You can add as many videos as you like.</p><label for="svU">YouTube link</label><input id="svU" inputmode="url" autocomplete="off" placeholder="Paste the YouTube link"><label for="svT">Title (optional)</label><input id="svT" data-skip autocomplete="off" placeholder="e.g. Liver palpation – Dr X, best one"><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Add video</button></div>`,
+    ()=>{const u=firstUrl($('#svU').value);if(!u){toast('Paste a link that starts with https://');$('#svU').focus();return false}
+      const L=clin.vids[id]||(clin.vids[id]=[]);if(L.some(v=>v.u===u)){toast('This video is already saved');return false}
+      const t=$('#svT').value.trim(),v={u,t:t||'YouTube video',added:Date.now()};L.push(v);saveClin();skRefresh(el,id);toast('Video saved');
+      if(!t)ytTitle(u).then(x=>{if(x){v.t=x;saveClin();const b=document.querySelector(`[data-skyt="${id}"]`);skRefresh(b,id)}})});
 }
 function proformaHtml(){
   const keys=Object.keys(CL.PROFORMA);
@@ -1759,7 +1816,11 @@ function clinClick(e){
   const t=e.target;
   const sf=t.closest('[data-skfind]');if(sf){findInBooks(sf.dataset.skfind);return true}
   const sd=t.closest('[data-skdone]');if(sd){const id=sd.dataset.skdone;if(clin.skills[id])delete clin.skills[id];else clin.skills[id]=Date.now();saveClin();
-    const d=sd.closest('details'),k=CL.SKILLS.find(x=>x.id===id);if(d&&k){const w=document.createElement('div');w.innerHTML=skillCard(k,true);d.replaceWith(w.firstChild)}return true}
+    skRefresh(sd,id);return true}
+  if(t.closest('[data-skadd]')){skEdit(null);return true}
+  const se=t.closest('[data-skedit]');if(se){const k=skById(se.dataset.skedit);if(k)skEdit(k,se);return true}
+  const sy=t.closest('[data-skyt]');if(sy){skAddVid(sy.dataset.skyt,sy);return true}
+  const sv=t.closest('[data-skvdel]');if(sv){const[id,i]=sv.dataset.skvdel.split(':');const L=clin.vids[id];if(L){const v=L[+i];dialog(`<h2>Remove this video?</h2><p>${esc(v&&v.t||'')}</p><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Remove</button></div>`,()=>{L.splice(+i,1);if(!L.length)delete clin.vids[id];saveClin();skRefresh(sv,id)})}return true}
   if(t.closest('[data-allsk]')){closeViva();stSkSys='all';openStudy('skills');return true}
   const po=t.closest('[data-pfopen]');if(po){closeViva();stPf=po.dataset.pfopen;openStudy('proforma');return true}
   const mo=t.closest('[data-mo]');if(mo){const m=marks.get(mo.dataset.mo),r=m&&lib.get(m.bid);if(r){closeViva();closeStudy();openBook(r,{p:m.p,y:m.y,hg:m.hg||20,band:m.kind!=='page'})}return true}
@@ -1797,6 +1858,7 @@ function askSubject(){dialog(`<h2>Add a subject</h2><label for="ns">Subject name
 const INK_PEN=['#111111','#1f4fd1','#d1262b','#138a43','#7b3fc4','#e07a10'],INK_HL=['#ffe14a','#7ee08a','#ff8fc8','#7cc7ff','#ffb35c','#c9a7ff'];
 const INK_SZ={pen:[0.2,0.35,0.55,0.8,1.2,2],hl:[4,7,11,16],er:[3,8,16]};
 const ink=Object.assign({tool:'pen',pc:INK_PEN[0],ps:1,hc:INK_HL[0],hs:1,es:1,straight:true,hlOnly:false,pencil:true},prefs.ink||{});
+const inkDrop=id=>{inkData.delete(id);tx('kv','readwrite',o=>o.delete('ink:'+id)).catch(()=>{})};
 const saveInkPrefs=()=>{prefs.ink=ink;savePrefs()};
 let inkOn=false,inkUndo=[],inkRedo=[];
 const inkData=new Map(),inkTimers=new Map();
