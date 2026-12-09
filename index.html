@@ -224,6 +224,12 @@ details.howto{margin:0 0 10px;border:1px solid var(--line);border-radius:10px;pa
 .qimg{background:#111;border-radius:14px;display:grid;place-items:center;min-height:240px;overflow:hidden}.qimg img{max-width:100%;max-height:62vh;object-fit:contain;display:block}
 .qans{text-align:center;padding:14px 0}.qans .qa{font-size:22px;display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;margin:6px 0}
 .qend{text-align:center;padding:40px 10px}
+.aplayer{position:fixed;right:max(8px,var(--sar));bottom:calc(8px + var(--sab));width:min(560px,calc(100vw - 16px));z-index:39;background:var(--bg);border:1.5px solid var(--brand2);border-radius:14px;box-shadow:0 8px 30px #0005;padding:8px 10px}
+.aplayer[hidden]{display:none}.aptop{display:flex;align-items:center;gap:6px}.aptop b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.aptop button{border:0;background:var(--card);color:var(--ink);border-radius:9px;min-width:44px;min-height:40px;font-weight:700;font-size:13px}
+.aplayer audio{width:100%;height:40px;margin-top:6px}
+.recui{display:flex;align-items:center;gap:12px;font-size:34px;margin:4px 0 10px}.recdot{width:18px;height:18px;border-radius:50%;background:#e0283c;animation:recb 1.2s infinite}.recdot.off{animation:none;background:#999}
+@keyframes recb{50%{opacity:.25}}
 .ov.iv{z-index:32;background:#111}.ov.iv .ovbar{background:var(--bg)}
 .ov.iv .ovbar h2{font-size:16px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ivs{flex:1;overflow:auto;display:flex;-webkit-overflow-scrolling:touch}
@@ -419,6 +425,7 @@ details.vq .ans{padding:10px 14px;border-left:4px solid var(--hl);margin:10px 14
   <div class="ovbar noprint"><h2>Case summary</h2><span class="sp"></span><button class="btn ghost sm" id="sumCopy" type="button">Copy</button><button class="btn ghost sm" id="sumShare" type="button">Share</button><button class="btn ghost sm" id="sumPrint" type="button">Print / PDF</button><button class="btn ghost sm" id="sumClose" type="button">✕ Close</button></div>
   <div class="ovin"><article id="sumBody" class="sumb"></article></div>
 </div>
+<div class="aplayer" id="aplayer" hidden><div class="aptop"><span class="apic">🎧</span><b id="apName"></b><button type="button" id="apBack" aria-label="Back 15 seconds">⟲15</button><button type="button" id="apFwd" aria-label="Forward 15 seconds">15⟳</button><button type="button" id="apRate" aria-label="Speed">1×</button><button type="button" id="apClose" aria-label="Close player">✕</button></div><audio id="apAudio" controls preload="metadata"></audio></div>
 <div class="ov" id="quiz" role="dialog" aria-modal="true" aria-label="Spotter quiz">
   <div class="ovbar"><h2>🧩 Spotter quiz</h2><span class="pill" id="quizScore"></span><button class="btn ghost sm" id="quizClose" type="button">✕ Close</button></div>
   <div class="ovin"><div id="quizBody" class="quizb"></div></div>

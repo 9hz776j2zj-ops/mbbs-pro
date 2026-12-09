@@ -484,18 +484,19 @@ async function init(){
   try{const y=await tx('kv','readonly',o=>o.get('ytl'));if(Array.isArray(y))ytl=y}catch(e){}
   try{const r=await tx('kv','readonly',o=>o.get('recent'));if(Array.isArray(r))recent=r}catch(e){}
   try{const r=await tx('kv','readonly',o=>o.get('inklb'));if(Array.isArray(r))inkLb=r}catch(e){}
+  setTimeout(()=>recRecover().catch(()=>{}),1500);
   try{const c=await tx('kv','readonly',o=>o.get('clin'));if(c)clin=Object.assign({skills:{},pf:{},my:[],vids:{},ovr:{}},c)}catch(e){}
   if(!subjects.includes(cur))cur=subjects[0]||'Medicine';
   renderTools();render();setStatus();
   // carry on with books whose reading was interrupted
   for(const r of lib.values())if(r.status==='indexing'&&r.where!=='link'){jobs.push({kind:'resume',rec:r,id:r.id,stage:'Waiting',done:0,total:0})}
   if(jobs.length)runJobs();
-  if('serviceWorker'in navigator&&location.protocol==='https:'){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});let done=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||done)return;done=true;if(!jobs.length&&!importing)toast('App updated. Reloading…'),setTimeout(()=>location.reload(),900)})}
+  if('serviceWorker'in navigator&&location.protocol==='https:'){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});let done=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||done)return;done=true;if(!jobs.length&&!importing&&!recSt)toast('App updated. Reloading…'),setTimeout(()=>location.reload(),900)})}
 }
 async function setStatus(){
   const all=[...lib.values()],n=all.length,sz=all.reduce((a,r)=>a+(r.size||0),0);let extra='';
   try{const e=await navigator.storage.estimate();extra=` · app storage ${fmtSize(e.usage||0)} used, about ${fmtSize(Math.max(0,(e.quota||0)-(e.usage||0)))} free`}catch(e){}
-  $('#status').textContent=n?`${n} PDF${n>1?'s':''} (${fmtSize(sz)})${extra}`:'Your library is empty. Pick a subject below and add PDFs.';
+  $('#status').textContent=(n?`${n} PDF${n>1?'s':''} (${fmtSize(sz)})${extra}`:'Your library is empty. Pick a subject below and add PDFs.')+` · version ${APP_VER}`;
   $('#storeNote').textContent=IDB?'Everything stays on this device and works offline. Books saved as “index only” use about 1% of their size, and you choose the PDF again when you open one.':'This browser is not letting the app keep files. Open it from the home screen icon, not a private tab.';
 }
 
@@ -1070,6 +1071,7 @@ function backupHtml(){
     <button class="btn ghost wide" data-bk="full" type="button" style="margin-top:14px">Back up everything except the PDFs</button><p class="note">Adds the search index of every book, so a new device can search at once without reading the books again. Larger file, about 1% of your PDFs. After restoring, choose the PDFs once to open them.</p>
   </div></div>
   <div class="sect pad"><h3><span>Restore</span></h3><div class="in"><p>Choose a backup file made by this app. Your current notes are kept; matching items are updated.</p><button class="btn ghost wide" id="rsBtn" type="button">Choose backup file</button><input type="file" id="rsFile" accept=".json,application/json,.mbbsbak" hidden><p class="note" id="rsMsg"></p></div></div>
+  <div class="sect pad"><h3><span>App version</span></h3><div class="in"><p style="margin:0 0 8px">You have <b>version ${APP_VER}</b>. The app updates itself a minute or two after you upload new files to GitHub and reopen it.</p><button class="btn ghost sm" type="button" id="verChk">Check for update</button></div></div>
   <div class="sect pad"><h3><span>Appearance</span></h3><div class="in"><p class="lbl" style="margin:0 0 8px">Light or dark mode</p><div class="filters" role="group" aria-label="Light or dark mode">${[['auto','Same as iPad / phone'],['light','☀️ Light'],['dark','🌙 Dark']].map(([k,n])=>`<button type="button" data-theme="${k}" aria-pressed="${(prefs.theme||'auto')===k}">${n}</button>`).join('')}</div><p class="note">“Same as iPad / phone” follows your device’s own setting.</p></div></div>
   <div class="sect pad"><h3><span>Reading</span></h3><div class="in"><label class="lbl" for="rate">Read-aloud speed: <b id="rateV">${prefs.rate||1}×</b></label><input type="range" id="rate" min="0.6" max="1.6" step="0.1" value="${prefs.rate||1}" style="width:100%;accent-color:var(--brand2)"><p class="note">Night mode and Read aloud are buttons at the top of the reader.</p></div></div>`;
 }
@@ -1264,7 +1266,7 @@ function nfHtml(){
   const path=nfPath(at),kids=nfKids(subj,at),pdfs=nfPdfs(subj,at).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})),oth=nfOthers(subj,at).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
   let h=`<div class="nf">`;
   h+=`<nav class="crumb"><button data-nfgo="">📁 ${esc(boxName(nfBox))}</button>${path.map(f=>`<span>›</span><button data-nfgo="${f.id}">${esc(f.name)}</button>`).join('')}</nav>`;
-  h+=`<div class="nfbtns"><button class="btn sm" data-nfadd>+ Add files here</button><button class="btn ghost sm" data-nfnew>+ New folder</button>${at?`<button class="btn ghost sm" data-nfup>‹ Back</button><button class="btn ghost sm" data-nfmenu="${at}">Folder options</button>`:''}</div>`;
+  h+=`<div class="nfbtns"><button class="btn sm" data-nfadd>+ Add files here</button><button class="btn ghost sm" data-nfrec>🎙 Record</button><button class="btn ghost sm" data-nfnew>+ New folder</button>${at?`<button class="btn ghost sm" data-nfup>‹ Back</button><button class="btn ghost sm" data-nfmenu="${at}">Folder options</button>`:''}</div>`;
   if(!kids.length&&!pdfs.length&&!oth.length)h+=`<p class="note">${at?'This folder is empty.':nfBox==='lect'?`Your lecture PDFs for ${esc(subj)}. Make folders like “Unit 1” or “Dr Rao’s classes”, open one, and add PDFs, photos or slides. PDFs here are searchable like your books.`:nfBox!=='other'?`Your “${esc(boxName(nfBox))}” files for ${esc(subj)}. Make folders, open one, and add PDFs, photos or any file. PDFs here are searchable too.`:`Any other PDFs for ${esc(subj)}: standard books, Indian books, coaching notes, question banks. Make folders and add PDFs or any file. PDFs here are searchable too.`}</p>`;
   h+='<ul class="nfl">';
   for(const f of kids){const n=nfCount(subj,f.id);h+=`<li><button class="nfrow" data-nfgo="${f.id}"><i>📁</i><b>${esc(f.name)}</b><small>${n?n+' item'+(n>1?'s':''):'empty'}</small></button><button class="dots" data-nfmenu="${f.id}" aria-label="Folder options">⋯</button></li>`}
@@ -1324,6 +1326,8 @@ async function openAttach(f,o){
 async function nfOpenFile(f,back){
   const file=await nfBlob(f);if(!file){toast('This file is missing. Add it again.');return}
   const inFolder=notes.files.includes(f);
+  if(isAudio(f,file)){playAudio(f,file);return}
+  if(isVideo(f,file)&&document.createElement('video').canPlayType(file.type||'video/mp4')){playVideo(f,file);return}
   if(!inFolder&&(isPdfFile(file)||isImgName(f,file))){openAttach(f,{back});return}
   if(isImgName(f,file)){openImg(file,f,inFolder);return}
   const url=URL.createObjectURL(file),img=false,txt=/^text\//.test(file.type)||/\.(txt|md)$/i.test(f.name);
@@ -1372,6 +1376,7 @@ $('#nfBox').addEventListener('click',e=>{
   if('nfgo' in d){nfAt[atKey()]=d.nfgo;paintNotes();return}
   if('nfup' in d){const f=nfFolder(nfAt[atKey()]);nfAt[atKey()]=f?f.parent||'':'';paintNotes();return}
   if('nfadd' in d){$('#nfFile').click();return}
+  if('nfrec' in d){startRecording({kind:'nf',subject:cur,box:nfBox,folder:nfAt[atKey()]||''});return}
   if('nfnew' in d){nfNewFolder();return}
   if(d.nfmenu){nfFolderMenu(d.nfmenu);return}
   if(d.nfopen){const f=notes.files.find(x=>x.id===d.nfopen);if(f)nfOpenFile(f);return}
@@ -1404,10 +1409,11 @@ async function fillThumbs(root){
 async function attDrop(k){const fs=att[k];if(!fs)return;delete att[k];for(const f of fs){inkDrop(f.id);try{await tx('file','readwrite',s=>s.delete(f.id))}catch(e){}if(OPFS)try{await OPFS.removeEntry(f.id+'.pdf')}catch(e){}}saveAtt()}
 function attDialog(k,label){
   attKey=k;attLabel=label||attLabel;const fs=att[k]||[];
-  dialog(`<h2>📎 Photos and files</h2>${attLabel?`<p class="note" style="margin:0 0 10px">${esc(attLabel)}</p>`:''}<div class="attth big" data-attth="${esc(k)}">${fs.length?'':'<p class="note">Nothing attached yet. Add a photo of your handwritten notes, a ward photo, an X-ray, slides or any file.</p>'}</div>${fs.length?`<ul class="attl">${fs.map(f=>`<li><button type="button" class="nfrow" data-ao="${f.id}" data-ak="${esc(k)}"><i>${nfIcon(f.name)}</i><b>${esc(f.name)}</b><small>${fmtSize(f.size||0)}</small></button><button type="button" class="dots" data-adel="${f.id}" aria-label="Delete ${esc(f.name)}">✕</button></li>`).join('')}</ul>`:''}<div class="row"><button class="btn ghost" type="button" data-aadd>+ Add photo or file</button><button class="btn" data-x>Done</button></div>`,()=>{});
+  dialog(`<h2>📎 Photos and files</h2>${attLabel?`<p class="note" style="margin:0 0 10px">${esc(attLabel)}</p>`:''}<div class="attth big" data-attth="${esc(k)}">${fs.length?'':'<p class="note">Nothing attached yet. Add a photo of your handwritten notes, a ward photo, an X-ray, slides or any file.</p>'}</div>${fs.length?`<ul class="attl">${fs.map(f=>`<li><button type="button" class="nfrow" data-ao="${f.id}" data-ak="${esc(k)}"><i>${nfIcon(f.name)}</i><b>${esc(f.name)}</b><small>${fmtSize(f.size||0)}</small></button><button type="button" class="dots" data-adel="${f.id}" aria-label="Delete ${esc(f.name)}">✕</button></li>`).join('')}</ul>`:''}<div class="row"><button class="btn ghost" type="button" data-arec>🎙 Record audio</button><button class="btn ghost" type="button" data-aadd>+ Add photo or file</button><button class="btn" data-x>Done</button></div>`,()=>{});
   fillThumbs($('#dlgIn'));
   $('#dlgIn').onclick=async e=>{
     if(e.target.closest('[data-aadd]')){$('#attFile').click();return}
+    if(e.target.closest('[data-arec]')){startRecording({kind:'att',k});return}
     const o=e.target.closest('[data-ao]');if(o){const f=(att[o.dataset.ak]||[]).find(x=>x.id===o.dataset.ao);if(f){const ak=o.dataset.ak,al=attLabel;nfOpenFile(f,()=>attDialog(ak,al))}return}
     const d=e.target.closest('[data-adel]');if(d){const f=(att[k]||[]).find(x=>x.id===d.dataset.adel);if(!f)return;
       att[k]=att[k].filter(x=>x.id!==f.id);if(!att[k].length)delete att[k];await saveAtt();
@@ -1667,6 +1673,7 @@ $('#stBody').addEventListener('click',e=>{
   const ts=t.closest('[data-ts]');if(ts){const tp=tracker.get(ts.dataset.ts);tp.status=(tp.status+1)%STATUS.length;tp.last=Date.now();saveTopic(tp);paintStudy();return}
   const tm=t.closest('[data-tm]');if(tm){editTopic(tracker.get(tm.dataset.tm));return}
   const tq=t.closest('[data-tq]');if(tq){const tp=tracker.get(tq.dataset.tq);closeStudy();if(tp.subject!==cur&&subjects.includes(tp.subject)){cur=tp.subject;render()}$('#q').value=tp.name;runSearch();window.scrollTo(0,0);return}
+  if(t.closest('#verChk')){checkUpdate(t.closest('#verChk'));return}
   const th=t.closest('[data-theme]');if(th){prefs.theme=th.dataset.theme;savePrefs();applyTheme();paintStudy();return}
   const bk=t.closest('[data-bk]');if(bk){makeBackup(bk.dataset.bk);return}
   if(t.id==='rsBtn'){$('#rsFile').click();return}
@@ -1868,6 +1875,7 @@ const INK_PEN=['#111111','#1f4fd1','#d1262b','#138a43','#7b3fc4','#e07a10'],INK_
 const INK_SZ={pen:[0.2,0.35,0.55,0.8,1.2,2],hl:[4,7,11,16],er:[3,8,16]};
 const ink=Object.assign({tool:'pen',pc:INK_PEN[0],ps:1,hc:INK_HL[0],hs:1,es:1,straight:true,hlOnly:false,pencil:true},prefs.ink||{});
 const inkDrop=id=>{inkData.delete(id);if(inkLb.some(x=>x.id===id)){inkLb=inkLb.filter(x=>x.id!==id);saveInkLb()}tx('kv','readwrite',o=>o.delete('ink:'+id)).catch(()=>{})};
+if(ink.tool==='lasso')ink.tool='pen';
 const saveInkPrefs=()=>{prefs.ink=ink;savePrefs()};
 let inkOn=false,inkUndo=[],inkRedo=[];
 const inkData=new Map(),inkTimers=new Map();
@@ -1967,7 +1975,7 @@ function paintInkBar(){
   const cols=t==='pen'?INK_PEN:t==='hl'?INK_HL:t==='lasso'&&lsel?INK_PEN.concat(INK_HL):[],cc=t==='pen'?ink.pc:t==='hl'?ink.hc:'';
   const pn=activePane||panes[0],hasLb=pn&&pn.rec&&inkLb.some(x=>x.id===pn.rec.id&&x.p===pn.curPage());
   const dot=(v,i)=>{const px=t==='pen'?[3,5,7,9,12,15][i]:t==='hl'?[8,12,16,20][i]:[8,13,19][i];return`<button class="ik sz${i===si?' on':''}" data-sz="${i}" aria-label="Size ${i+1}"><i style="width:${px}px;height:${px}px"></i></button>`};
-  b.innerHTML=`<div class="ig"><button class="ik tl${t==='pen'?' on':''}" data-tool="pen" title="Pen">✒️<span>Pen</span></button><button class="ik tl${t==='hl'?' on':''}" data-tool="hl" title="Highlighter">🖍️<span>Highlight</span></button><button class="ik tl${t==='er'?' on':''}" data-tool="er" title="Eraser">🧽<span>Eraser</span></button><button class="ik tl${t==='lasso'?' on':''}" data-tool="lasso" title="Lasso: circle writing to move, resize, recolour or delete it">➰<span>Lasso</span></button></div>
+  b.innerHTML=`<div class="ig"><button class="ik tl${t==='pen'?' on':''}" data-tool="pen" title="Pen">✒️<span>Pen</span></button><button class="ik tl${t==='hl'?' on':''}" data-tool="hl" title="Highlighter">🖍️<span>Highlight</span></button><button class="ik tl${t==='er'?' on':''}" data-tool="er" title="Eraser">🧽<span>Eraser</span></button></div>
   ${sz.length?`<div class="ig">${sz.map(dot).join('')}</div>`:''}${t==='lasso'?`<div class="ig"><span class="ih">${lsel?`${lsel.items.length} selected: drag to move, pull the blue dot to resize, tap a colour`:'Draw a loop around writing to select it'}</span>${lsel?'<button class="ik tg" data-ldel>🗑 Delete</button><button class="ik tg" data-ldone>Deselect</button>':''}</div>`:''}
   ${cols.length?`<div class="ig">${cols.map(c=>`<button class="ik cl${c===cc?' on':''}" data-col="${c}" aria-label="Colour" style="--c:${c}"></button>`).join('')}${t!=='lasso'?`<label class="ik cl cust${cols.includes(cc)?'':' on'}" style="--c:${cols.includes(cc)?'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)':cc}" title="Any colour"><input type="color" id="inkCol" value="${cc}"></label>`:''}</div>`:''}
   <div class="ig">${t==='hl'?`<button class="ik tg${ink.straight?' on':''}" data-tg="straight">Straight lines</button>`:''}${t==='er'?`<button class="ik tg${ink.hlOnly?' on':''}" data-tg="hlOnly">Highlights only</button><button class="ik tg" data-clear>Clear page</button>`:''}<button class="ik tg${ink.pencil?' on':''}" data-tg="pencil" title="When on, your finger and palm only scroll. Only the Pencil or stylus writes.">✋ Pencil only</button></div>
@@ -2128,6 +2136,99 @@ function transcriptDialog(title,url,text,save){
 }
 function trSnippet(text,Q){if(!text)return'';const low=text.toLowerCase();let at=-1;for(const w of(Q.words||[])){const i=low.indexOf(String(w).slice(0,Math.max(3,String(w).length-1)));if(i>=0&&(at<0||i<at))at=i}if(at<0)return'';const a=Math.max(0,at-60);return(a?'…':'')+text.slice(a,at+100)+'…'}
 function matchSkVid(Q){const out=[];for(const k of allSkills())for(const v of(clin.vids&&clin.vids[k.id])||[]){const S=' '+toks((v.t||'')+' '+(v.tr||'')+' '+k.n).join(' ')+' ';if(Q.slots.every(s=>slotIn(S,s)))out.push({v,k})}return out}
+
+/* ================= app version ================= */
+const APP_VER='12';
+async function checkUpdate(btn){
+  if(!('serviceWorker'in navigator)){toast('Updates are automatic in this browser.');return}
+  if(btn){btn.disabled=true;btn.textContent='Checking…'}
+  try{const r=await navigator.serviceWorker.getRegistration();if(!r){toast('Open the app from the home screen icon to get updates.');return}
+    await r.update();await new Promise(res=>setTimeout(res,1500));
+    if(r.installing||r.waiting){toast('New version found. Updating…');if(r.waiting)r.waiting.postMessage&&r.waiting.postMessage('skip');setTimeout(()=>location.reload(),2500)}
+    else toast(`You have the newest version (${APP_VER}).`)}
+  catch(e){toast('Could not check. Are you online?')}
+  finally{if(btn){btn.disabled=false;btn.textContent='Check for update'}}
+}
+
+/* ================= audio: record lectures, play them inside the app ================= */
+const isAudio=(f,file)=>/^audio\//.test((file&&file.type)||f.type||'')||/\.(mp3|m4a|wav|aac|ogg|oga|opus|weba)$/i.test(f.name);
+const isVideo=(f,file)=>/^video\//.test((file&&file.type)||f.type||'')||/\.(mp4|mov|m4v|webm)$/i.test(f.name);
+let recSt=null;
+const fmtDur=s=>{s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+const recName=(ext,pre)=>{const d=new Date();return`${pre||'Recording'} ${d.toLocaleDateString(undefined,{day:'numeric',month:'short'})} ${d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}.${ext}`.replace(/[\/:]/g,(c)=>c===':'?'.':'-')};
+async function saveRecTo(t,file){
+  if(t.kind==='att'){const id='a'+uid(),where=await storeFile(id,file,()=>{});(att[t.k]||(att[t.k]=[])).push({id,name:file.name,type:file.type||'',size:file.size,where,added:Date.now()});await saveAtt();attRefresh();return}
+  const id='n'+uid(),where=await storeFile(id,file,()=>{});notes.files.push({id,name:file.name,type:file.type||'',size:file.size,subject:t.subject,box:t.box,folder:t.folder||'',where,added:Date.now()});await saveNotes();render();if($('#nfPanel').classList.contains('open'))paintNotes();
+}
+const pendKey='recpending';
+async function recPending(list){try{await tx('kv','readwrite',s=>s.put(list,pendKey))}catch(e){}}
+async function recChunks(rid){const out=[];try{await tx('file','readonly',s=>{const q=s.openCursor(IDBKeyRange.bound('rec:'+rid+':','rec:'+rid+':￿'));q.onsuccess=()=>{const c=q.result;if(c){out.push([+String(c.key).split(':')[2],c.value]);c.continue()}};return q})}catch(e){}out.sort((a,b)=>a[0]-b[0]);return out.map(x=>x[1])}
+async function recClean(rid){try{await tx('file','readwrite',s=>s.delete(IDBKeyRange.bound('rec:'+rid+':','rec:'+rid+':￿')))}catch(e){}let L=[];try{L=(await tx('kv','readonly',s=>s.get(pendKey)))||[]}catch(e){}await recPending(L.filter(x=>x.rid!==rid))}
+async function recRecover(){
+  let L=[];try{L=(await tx('kv','readonly',s=>s.get(pendKey)))||[]}catch(e){}
+  for(const p of L){const ch=await recChunks(p.rid);if(ch.length){const type=p.type||ch[0].type||'audio/mp4',ext=/webm/.test(type)?'webm':/ogg/.test(type)?'ogg':'m4a';try{await saveRecTo(p.t,new File(ch,recName(ext,'Recovered recording'),{type}));toast('An unfinished recording was saved: “Recovered recording”')}catch(e){continue}}await recClean(p.rid)}
+}
+async function startRecording(t){
+  if(recSt){toast('A recording is already running');return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){dialog(`<h2>Recording is not available</h2><p>This browser cannot record audio. On iPad, update iPadOS and open the app from the home screen. You can still add audio files with <b>+ Add photo or file</b>.</p><div class="row"><button class="btn" data-x>OK</button></div>`,()=>{});return}
+  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:true}})}
+  catch(e){dialog(`<h2>Microphone is blocked</h2><p>Allow the microphone for this app:</p><ul><li><b>iPad:</b> Settings › Safari › Microphone › Ask or Allow, then close the app fully and open it again. If it still asks nothing, tap <b>aA</b> in Safari › Website Settings › Microphone › Allow.</li><li><b>Android Chrome:</b> tap the lock icon next to the address › Permissions › Microphone › Allow.</li></ul><div class="row"><button class="btn" data-x>OK</button></div>`,()=>{});return}
+  const mt=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'].find(x=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(x))||'';
+  let mr;try{mr=new MediaRecorder(stream,mt?{mimeType:mt,audioBitsPerSecond:64000}:{})}catch(e){mr=new MediaRecorder(stream)}
+  const rid=uid(),chunks=[];let n=0;
+  recSt={mr,stream,chunks,rid,t,type:mt,start:Date.now(),acc:0,lock:null,tick:0};
+  let L=[];try{L=(await tx('kv','readonly',s=>s.get(pendKey)))||[]}catch(e){}L.push({rid,t,type:mt,at:Date.now()});await recPending(L);
+  mr.ondataavailable=e=>{if(e.data&&e.data.size){chunks.push(e.data);const k='rec:'+rid+':'+(n++);tx('file','readwrite',s=>s.put(e.data,k)).catch(()=>{})}};
+  mr.onstop=()=>recFinish();
+  stream.getAudioTracks().forEach(tr=>tr.addEventListener('ended',()=>{if(recSt&&recSt.mr.state!=='inactive'){recSt.save=true;try{recSt.mr.stop()}catch(e){}}}));
+  mr.start(4000);
+  try{if(navigator.wakeLock)recSt.lock=await navigator.wakeLock.request('screen')}catch(e){}
+  recUi();
+  recSt.tick=setInterval(()=>{const s=recSt;if(!s)return;const el=$('#recTime');const ms=s.acc+(s.mr.state==='recording'?Date.now()-s.start:0);if(el)el.textContent=fmtDur(ms/1000);else if(s.mr.state!=='inactive'&&!$('#recDiscard')&&!$('#dlg').classList.contains('open')){recUi()}},500);
+}
+function recUi(){if(!recSt)return;const s=recSt;dialog(`<h2>🎙 Recording</h2><div class="recui"><span class="recdot${s.mr.state==='paused'?' off':''}"></span><b id="recTime">…</b></div><p class="note" style="margin:0 0 12px">Keep this app open and the screen on. If the iPad locks or you switch apps, the recording stops, but what was recorded is kept.</p><div class="row"><button class="btn ghost left" type="button" id="recCancel">Discard</button><button class="btn ghost" type="button" id="recPause">${s.mr.state==='paused'?'⏺ Resume':'⏸ Pause'}</button><button class="btn" type="button" id="recStop">⏹ Stop and save</button></div>`,()=>false);const d=$('#dlg');d.onclick=null;d.onkeydown=null;
+  $('#recStop').onclick=()=>{if(!recSt)return;recSt.save=true;$('#recStop').disabled=true;try{recSt.mr.stop()}catch(e){recFinish()}};
+  $('#recPause').onclick=()=>{const s=recSt;if(!s)return;if(s.mr.state==='recording'){s.mr.pause();s.acc+=Date.now()-s.start;recUi()}else{s.mr.resume();s.start=Date.now();recUi()}};
+  $('#recCancel').onclick=()=>{dialog(`<h2>Discard this recording?</h2><p>It will be deleted.</p><div class="row"><button class="btn ghost" type="button" id="recBack">Keep recording</button><button class="btn" type="button" id="recDiscard">Discard</button></div>`,()=>false);const d2=$('#dlg');d2.onclick=null;d2.onkeydown=null;
+    $('#recBack').onclick=recUi;$('#recDiscard').onclick=()=>{if(recSt){recSt.save=false;try{recSt.mr.stop()}catch(_){recFinish()}}}};
+}
+async function recFinish(){
+  const s=recSt;if(!s||s.done)return;s.done=true;clearInterval(s.tick);
+  s.stream.getTracks().forEach(x=>x.stop());try{s.lock&&s.lock.release()}catch(e){}
+  await new Promise(r=>setTimeout(r,150));
+  recSt=null;$('#dlg').classList.remove('open');
+  if(s.save===false){await recClean(s.rid);toast('Recording discarded');return}
+  if(!s.chunks.length){await recClean(s.rid);toast('Nothing was recorded');return}
+  const type=s.type||s.chunks[0].type||'audio/mp4',ext=/webm/.test(type)?'webm':/ogg/.test(type)?'ogg':'m4a';
+  const file=new File(s.chunks,recName(ext),{type});
+  try{await saveRecTo(s.t,file);await recClean(s.rid);toast(`Recording saved (${fmtSize(file.size)})`);if(s.t.kind==='att')attDialog(s.t.k)}
+  catch(e){toast(e&&e.name==='QuotaExceededError'?'Not enough space to save the recording':'Could not save the recording. It will be recovered next time you open the app.')}
+}
+// the player stays at the bottom while you read or study
+let ap={f:null,url:null,lastSave:0};
+const SPEEDS=[1,1.25,1.5,1.75,2,0.75];
+function apSave(){const f=ap.f;if(!f)return;const a=$('#apAudio');f.pos=Math.floor(a.currentTime||0);if(notes.files.includes(f))saveNotes();else saveAtt()}
+async function playAudio(f,file){
+  const a=$('#apAudio');if(ap.f&&ap.f!==f)apSave();
+  if(ap.url)URL.revokeObjectURL(ap.url);ap={f,url:URL.createObjectURL(file),lastSave:0};
+  $('#apName').textContent=f.name.replace(/\.[^.]+$/,'');a.src=ap.url;a.playbackRate=prefs.apRate||1;$('#apRate').textContent=(prefs.apRate||1)+'×';
+  $('#aplayer').hidden=false;
+  a.onloadedmetadata=()=>{if(f.pos&&f.pos<(a.duration||1e9)-3){a.currentTime=f.pos;toast('Continuing from '+fmtDur(f.pos))}a.playbackRate=prefs.apRate||1};
+  try{await a.play()}catch(e){}
+  if('mediaSession'in navigator)try{navigator.mediaSession.metadata=new MediaMetadata({title:f.name.replace(/\.[^.]+$/,''),artist:'MBBS Clinical Pro'});navigator.mediaSession.setActionHandler('seekbackward',()=>{a.currentTime=Math.max(0,a.currentTime-15)});navigator.mediaSession.setActionHandler('seekforward',()=>{a.currentTime+=15})}catch(e){}
+}
+$('#apAudio').addEventListener('timeupdate',()=>{if(Date.now()-ap.lastSave>5000){ap.lastSave=Date.now();apSave()}});
+$('#apAudio').addEventListener('pause',apSave);
+$('#apAudio').addEventListener('ended',()=>{if(ap.f){ap.f.pos=0;apSave()}});
+$('#apBack').onclick=()=>{const a=$('#apAudio');a.currentTime=Math.max(0,a.currentTime-15)};
+$('#apFwd').onclick=()=>{const a=$('#apAudio');a.currentTime=Math.min(a.duration||1e9,a.currentTime+15)};
+$('#apRate').onclick=()=>{const a=$('#apAudio'),r=SPEEDS[(SPEEDS.indexOf(prefs.apRate||1)+1)%SPEEDS.length];prefs.apRate=r;savePrefs();a.playbackRate=r;$('#apRate').textContent=r+'×'};
+$('#apClose').onclick=()=>{const a=$('#apAudio');apSave();a.pause();a.removeAttribute('src');a.load();if(ap.url)URL.revokeObjectURL(ap.url);ap={f:null,url:null,lastSave:0};$('#aplayer').hidden=true};
+function playVideo(f,file){
+  const url=URL.createObjectURL(file);
+  dialog(`<h2>${esc(f.name)}</h2><video id="vdV" src="${url}" controls playsinline style="width:100%;max-height:65vh;background:#000;border-radius:10px"></video><div class="row"><button class="btn" data-x>Close</button></div>`,()=>{});
+  const v=$('#vdV'),mo=new MutationObserver(()=>{if(!$('#dlg').classList.contains('open')||!document.contains(v)){v.pause();URL.revokeObjectURL(url);mo.disconnect()}});mo.observe($('#dlg'),{attributes:true,childList:true,subtree:true});
+}
 
 window.__ink=()=>({inkData,panes,inkLb,recent,get lsel(){return lsel}});
 
