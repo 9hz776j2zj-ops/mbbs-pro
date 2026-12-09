@@ -385,6 +385,7 @@ async function doJob(j){
     if(j.copy){if(free<j.file.size*1.1+200e6){note='There was not enough space to keep a copy, so only the search index was saved.'}else{prog(j,'Copying into the app',0,j.file.size,'bytes');where=await storeFile(j.id,j.file,(d,t)=>prog(j,'Copying into the app',d,t,'bytes'))}}
     rec={id:j.id,name:j.file.name.replace(/\.pdf$/i,''),fname:j.file.name,subject:j.subject,cat:j.cat,size:j.file.size,added:Date.now(),where,ocr:j.ocr,status:'indexing',next:1,pages:0};
     if(note)rec.note=note;
+    if(j.nf){rec.nf=true;rec.folder=j.folder||''}
     if(where==='link')mem.file.set(rec.id,j.file);else file=await storedFile(rec);
     j.rec=rec;lib.set(rec.id,rec);await saveMeta(rec);render();
   }
@@ -474,6 +475,9 @@ async function init(){
     try{for(const t of(await tx('topics','readonly',s=>s.getAll()))||[])tracker.set(t.id,t)}catch(e){}
   }
   try{await scanOld()}catch(e){}
+  try{const n=await tx('kv','readonly',o=>o.get('notes'));if(n&&Array.isArray(n.folders))notes=Object.assign({folders:[],files:[]},n)}catch(e){}
+  try{const a=await tx('kv','readonly',o=>o.get('att'));if(a&&typeof a==='object')att=a}catch(e){}
+  try{const y=await tx('kv','readonly',o=>o.get('ytl'));if(Array.isArray(y))ytl=y}catch(e){}
   try{const c=await tx('kv','readonly',o=>o.get('clin'));if(c)clin=Object.assign({skills:{},pf:{}},c)}catch(e){}
   if(!subjects.includes(cur))cur=subjects[0]||'Medicine';
   render();setStatus();
@@ -495,15 +499,15 @@ function paintTools(){const n=dueCount();$('#reviseBtn').textContent=n?`Revise f
 function render(){
   const all=[...lib.values()];
   $('#tabs').innerHTML=subjects.map(s=>{const n=all.filter(r=>r.subject===s).length;return`<button class="tab" role="tab" style="--c:${colorOf(s)}" aria-selected="${s===cur}" data-s="${esc(s)}">${esc(s)}${n?` <small>${n}</small>`:''}</button>`}).join('')+`<button class="tab add" id="addSubj" type="button">+ Subject</button>`;
-  const books=all.filter(r=>r.subject===cur);
-  $('#shH').innerHTML=`<span>Books in ${esc(cur)}</span>${books.length||jobs.some(j=>j.subject===cur)?'':`<button class="x" id="delSubj" type="button">Remove this subject</button>`}`;
+  const books=all.filter(r=>r.subject===cur&&!r.nf);
+  $('#shH').innerHTML=`<span>Books in ${esc(cur)}</span>${books.length||all.some(r=>r.subject===cur)||notes.folders.some(f=>f.subject===cur)||notes.files.some(f=>f.subject===cur)||jobs.some(j=>j.subject===cur)?'':`<button class="x" id="delSubj" type="button">Remove this subject</button>`}`;
   $('#catSeg').innerHTML=CATS.map(c=>`<button type="button" data-c="${c.k}" aria-pressed="${prefs.cat===c.k}">${c.n}</button>`).join('');
   $('#optCopy').checked=prefs.copy;$('#optOcr').checked=prefs.ocr;
   const linkWait=books.filter(r=>r.where==='link'&&r.status==='ready'&&!mem.file.has(r.id)).length;
   let h=oldAvail&&!prefs.noImport?`<div class="banner"><span id="impMsg">${importing?'Copying…':`Your MBBS Cases app has ${oldAvail.n} book${oldAvail.n>1?'s':''} (${fmtSize(oldAvail.size)}). Use them here too? “Same PDFs” uses no extra space; “Separate copies” uses ${fmtSize(oldAvail.size)} more but keeps working if you remove them from MBBS Cases.`}</span>${importing?'':'<span><button class="btn sm" id="impShare" type="button">Use the same PDFs (no extra space)</button> <button class="btn ghost sm" id="impYes" type="button">Separate copies</button> <button class="btn ghost sm" id="impNo" type="button">No thanks</button></span>'}</div>`:'';
   h+=linkWait?`<div class="banner"><span>${linkWait} book${linkWait>1?'s are':' is'} saved as index only. Search works now. To open ${linkWait>1?'them':'it'}, choose the PDF${linkWait>1?'s':''} once each time you open the app.</span><button class="btn sm" id="relinkAll" type="button">Choose PDFs</button></div>`:'';
-  const pend=jobs.filter(j=>(j.rec?j.rec.subject:j.subject)===cur&&!(j.rec&&lib.has(j.rec.id)));
-  if(pend.length||failed.some(j=>j.subject===cur))h+=`<p class="cathead"><span>Adding</span><span>${jobs.length} in queue</span></p><ul class="shelf">${pend.map(j=>jobRow(j)).join('')}${failed.filter(j=>j.subject===cur).map(j=>`<li class="book" style="--c:var(--bad)"><i></i><div><b>${esc(j.file.name)}</b><span class="warn">${esc(j.err)}</span></div><div class="acts"><button class="btn ghost sm" data-dismiss="${j.id}">OK</button></div></li>`).join('')}</ul>`;
+  const pend=jobs.filter(j=>!j.nf&&(j.rec?j.rec.subject:j.subject)===cur&&!(j.rec&&lib.has(j.rec.id)));
+  if(pend.length||failed.some(j=>!j.nf&&j.subject===cur))h+=`<p class="cathead"><span>Adding</span><span>${jobs.length} in queue</span></p><ul class="shelf">${pend.map(j=>jobRow(j)).join('')}${failed.filter(j=>!j.nf&&j.subject===cur).map(j=>`<li class="book" style="--c:var(--bad)"><i></i><div><b>${esc(j.file.name)}</b><span class="warn">${esc(j.err)}</span></div><div class="acts"><button class="btn ghost sm" data-dismiss="${j.id}">OK</button></div></li>`).join('')}</ul>`;
   for(const c of CATS){
     const bs=books.filter(r=>(r.cat||'other')===c.k).sort((a,b)=>a.added-b.added);if(!bs.length)continue;
     h+=`<p class="cathead"><span>${c.n}</span><span>${bs.length}</span></p><ul class="shelf">${bs.map(r=>{
@@ -513,6 +517,7 @@ function render(){
   }
   if(!books.length&&!pend.length)h+=`<p class="note">No PDFs in ${esc(cur)} yet. Choose the type above, then tap Add PDFs.</p>`;
   $('#shelf').innerHTML=h;
+  paintNotes();
   jobs.forEach(paintJob);paintTools();
   if(!$('#q').value.trim())renderIntro();
 }
@@ -616,10 +621,12 @@ function paintResults(){
   if(cats.size>1||nP)h+=`<div class="filters" role="group" aria-label="Filter results">${[['all','All',topics.length+lines.length],...CATS.filter(c=>cats.has(c.k)).map(c=>[c.k,c.n,cats.get(c.k)]),...(nP?[['pyq','Asked in exams',nP]]:[])].map(([k,n,c])=>`<button type="button" data-f="${k}" aria-pressed="${catFilter===k}">${n} (${c})</button>`).join('')}</div>`;
   if(T.length)h+=`<div class="sect"><h3><span>Topic</span><small>chapters and headings, best first</small></h3>${T.slice(0,showTopics).map((x,i)=>`<button class="hit${i===0?' best':''}" data-t="${i}"><span class="t">${hl(x.h.t)}</span><span class="pg">p. ${x.h.p} →</span><span class="c">${meta(x)}${x.h.ctx?' · in '+esc(x.h.ctx):''} ${yearsTag(x.pyq)}</span></button>`).join('')}${T.length>showTopics?`<button class="more" data-moret>Show ${Math.min(20,T.length-showTopics)} more headings</button>`:''}</div>`;
   if(M.length)h+=`<div class="sect"><h3><span>Your highlights and notes</span><small>${M.length}</small></h3>${M.slice(0,8).map((m,i)=>{const r=lib.get(m.bid);return`<button class="hit ln" data-m="${i}"><span class="t"><i class="sw ${esc(m.color||'none')}"></i>${hl(m.kind==='page'?'Bookmarked page':m.text)}${m.note?`<br><em>${hl(m.note)}</em>`:''}</span><span class="pg">p. ${m.p} →</span><span class="c"><b>${esc(r?r.name:'')}</b> ${yearsTag(m.pyq)}</span></button>`}).join('')}</div>`;
+  const Y=fig?[]:matchYt(Q);
+  if(Y.length)h+=`<div class="sect"><h3><span>Your YouTube lectures</span><small>${Y.length}</small></h3>${Y.slice(0,6).map(y=>`<a class="hit" href="${esc(y.url)}" target="_blank" rel="noopener"><span class="t">▶ ${hl(y.title)}${y.note?`<br><em>${esc(y.note)}</em>`:''}</span><span class="pg">Watch →</span><span class="c">${y.watched?'Watched ✓':'To watch'}${scopeAll?' · '+esc(y.subject):''}</span></a>`).join('')}</div>`;
   if(L.length&&fig)h+=`<div class="figs">${L.slice(0,showLines).map((x,i)=>`<button class="fig" data-l="${i}"><canvas data-th="${i}" width="10" height="10"></canvas><span class="t">${hl(x.text)}</span><span class="c">${meta(x)} · p. ${x.p} ${yearsTag(x.pyq)}</span></button>`).join('')}</div>${L.length>showLines?`<button class="more" data-morel style="border:1px solid var(--line);border-radius:12px">Show more figures</button>`:''}`;
   else if(L.length){const ex=L.filter(x=>x.exact).length;
     h+=`<div class="sect"><h3><span>${T.length?'Facts and mentions':'Where it is written'}</span><small>${ex?`${ex} line${ex>1?'s':''} with all your words`:'no line has every word; closest lines'}</small></h3>${L.slice(0,showLines).map((x,i)=>`<button class="hit ln" data-l="${i}"><span class="t">${hl(x.text)}</span><span class="pg">p. ${x.p} →</span><span class="c">${meta(x)}${x.miss.length?` · missing: ${x.miss.map(esc).join(', ')}`:''} ${yearsTag(x.pyq)}</span></button>`).join('')}${L.length>showLines?`<button class="more" data-morel>Show ${Math.min(30,L.length-showLines)} more lines</button>`:''}</div>`}
-  if(!T.length&&!L.length&&!M.length)h+=`<div class="empty"><b>${fig?'No figures found':'Nothing found'} for “${esc(q)}” in ${nBooks} book${nBooks===1?'':'s'}.</b><br>${fig?'Figures are found from their captions (Fig., X-ray, Photograph, Specimen…). Try a shorter topic, or turn Figures off to search the text.':'Check the spelling, try fewer words, or switch to All subjects.'}</div>`;
+  if(!T.length&&!L.length&&!M.length&&!Y.length)h+=`<div class="empty"><b>${fig?'No figures found':'Nothing found'} for “${esc(q)}” in ${nBooks} book${nBooks===1?'':'s'}.</b><br>${fig?'Figures are found from their captions (Fig., X-ray, Photograph, Specimen…). Try a shorter topic, or turn Figures off to search the text.':'Check the spelling, try fewer words, or switch to All subjects.'}</div>`;
   $('#results').innerHTML=h;
   if(fig)paintThumbs();
 }
@@ -798,16 +805,47 @@ class Pane{
 let sel=null;
 function selSpan(s){const L=s.lines,f=s.f,l=s.l;return{y:L[f][0],hg:Math.max(10,L[l][0]+L[l][3]/10*1.3-L[f][0]),text:joinedText(L,f,l).trim()}}
 function showSel(s){
-  sel=s;document.querySelectorAll('.selband').forEach(x=>x.remove());
+  sel=s;document.querySelectorAll('.selband,.selh').forEach(x=>x.remove());
   const d=s.pane.pages[s.p-1];
-  if(s.f>=0){const sp=selSpan(s),b=document.createElement('div');b.className='selband';b.style.top=(sp.y*s.pane.scale-3)+'px';b.style.height=(sp.hg*s.pane.scale+6)+'px';d.appendChild(b)}
+  if(s.f>=0){const b=document.createElement('div');b.className='selband';d.appendChild(b);
+    for(const w of['f','l']){const h=document.createElement('div');h.className='selh selh-'+w;h.dataset.w=w;h.title='Drag to select more lines';h.innerHTML='<i></i>';d.appendChild(h);h.addEventListener('pointerdown',selDrag);h.addEventListener('click',ev=>ev.stopPropagation())}
+    paintSel(s)}
   $('#selTxt').textContent=s.f>=0?selSpan(s).text:`Page ${s.p}`;
   document.querySelectorAll('#selbar [data-line]').forEach(b=>b.hidden=s.f<0);
   $('#selbar').hidden=false;
 }
-function hideSel(){sel=null;document.querySelectorAll('.selband').forEach(x=>x.remove());$('#selbar').hidden=true}
+function hideSel(){sel=null;document.querySelectorAll('.selband,.selh').forEach(x=>x.remove());$('#selbar').hidden=true}
+// place the band and its two drag handles around lines f..l
+function paintSel(s){
+  const d=s.pane.pages[s.p-1];if(!d||s.f<0)return;const sp=selSpan(s),k=s.pane.scale,b=d.querySelector('.selband');
+  const top=sp.y*k-3,h=sp.hg*k+6;if(b){b.style.top=top+'px';b.style.height=h+'px'}
+  const hf=d.querySelector('.selh-f'),hl=d.querySelector('.selh-l');if(hf)hf.style.top=top+'px';if(hl)hl.style.top=(top+h)+'px';
+  $('#selTxt').textContent=sp.text;
+}
+// nearest line to a point on the page (page units), same rule as tapping
+function lineAt(L,x,y){let best=-1,bd=1e9;L.forEach((l,j)=>{const top=l[0],bot=top+l[3]/10*1.3;let dy=y<top?top-y:y>bot?y-bot:0;if(x<l[2]-12)dy+=500;if(dy<bd){bd=dy;best=j}});return best}
+// drag a handle up or down to take in more (or fewer) lines on this page
+function selDrag(e){
+  if(!sel||sel.f<0)return;e.preventDefault();e.stopPropagation();
+  const h=e.currentTarget,s=sel,d=s.pane.pages[s.p-1],scr=s.pane.scr;let w=h.dataset.w,raf=0,lastY=e.clientY,lastX=e.clientX;
+  try{h.setPointerCapture(e.pointerId)}catch(_){}
+  h.classList.add('on');
+  const upd=()=>{
+    const r=d.getBoundingClientRect(),j=lineAt(s.lines,(lastX-r.left)/s.pane.scale,(lastY-r.top)/s.pane.scale);if(j<0)return;
+    if(w==='l'){if(j<s.f){s.l=s.f;s.f=j;w='f'}else s.l=j}else{if(j>s.l){s.f=s.l;s.l=j;w='l'}else s.f=j}
+    paintSel(s);
+  };
+  const auto=()=>{ // scroll the page while the finger is near the top or bottom
+    raf=0;if(!scr)return;const r=scr.getBoundingClientRect(),bar=$('#selbar').getBoundingClientRect(),bot=Math.min(r.bottom,bar.top||r.bottom);
+    let v=0;if(lastY>bot-50)v=Math.min(18,(lastY-(bot-50))/3);else if(lastY<r.top+50)v=-Math.min(18,((r.top+50)-lastY)/3);
+    if(v){scr.scrollTop+=v;upd();raf=requestAnimationFrame(auto)}
+  };
+  const mv=ev=>{lastY=ev.clientY;lastX=ev.clientX;upd();if(!raf)raf=requestAnimationFrame(auto)};
+  const up=()=>{h.classList.remove('on');h.removeEventListener('pointermove',mv);h.removeEventListener('pointerup',up);h.removeEventListener('pointercancel',up);if(raf)cancelAnimationFrame(raf);raf=0};
+  h.addEventListener('pointermove',mv);h.addEventListener('pointerup',up);h.addEventListener('pointercancel',up);
+}
 async function putMark(m){marks.set(m.id,m);await tx('marks','readwrite',s=>s.put(m,m.id));panes.forEach(p=>{if(p.rec&&p.rec.id===m.bid)p.paintMarks(null,m.p)});paintTools()}
-async function delMark(m){marks.delete(m.id);await tx('marks','readwrite',s=>s.delete(m.id));panes.forEach(p=>{if(p.rec&&p.rec.id===m.bid)p.paintMarks(null,m.p)});paintTools()}
+async function delMark(m){marks.delete(m.id);attDrop('m:'+m.id);await tx('marks','readwrite',s=>s.delete(m.id));panes.forEach(p=>{if(p.rec&&p.rec.id===m.bid)p.paintMarks(null,m.p)});paintTools()}
 function markFromSel(kind){
   const s=sel,rec=s.pane.rec;
   if(kind==='page'||s.f<0)return{id:'m'+uid(),bid:rec.id,subject:rec.subject,p:s.p,y:0,hg:0,text:'',color:'none',note:'',pyq:[],card:null,created:Date.now(),kind:'page'};
@@ -819,6 +857,7 @@ $('#selbar').addEventListener('click',async e=>{
   const b=e.target.closest('[data-s]');if(!b||!sel)return;const a=b.dataset.s;
   if(a==='x'){hideSel();return}
   if(a==='more'){if(sel.l+1<sel.lines.length){sel.l++;showSel(sel)}return}
+  if(a==='all'){if(sel.lines.length){sel.f=0;sel.l=sel.lines.length-1;showSel(sel)}return}
   if(a==='speak'){const s=sel;hideSel();speakStart(s.pane,s.p,s.f>=0?s.lines[s.f][0]:0);return}
   const m=markFromSel(a==='page'?'page':'line');hideSel();
   if(a==='hl'){if(m.color==='none')m.color='yellow';await putMark(m);toast('Highlighted. Tap it to add a note, exam year or flashcard.');return}
@@ -930,10 +969,12 @@ function paintStudy(){
   else if(stTab==='cards')paintCards();
   else if(stTab==='track')B.innerHTML=trackHtml();
   else if(stTab==='pyq')B.innerHTML=pyqHtml();
+  else if(stTab==='yt')B.innerHTML=ytHtml();
   else if(stTab==='viva')B.innerHTML=vivaListHtml();
   else if(stTab==='skills')B.innerHTML=skillsHtml();
   else if(stTab==='proforma')B.innerHTML=proformaHtml();
   else B.innerHTML=backupHtml();
+  fillThumbs(B);
 }
 function marksHtml(){
   const ms=[...marks.values()].filter(m=>inScope(markSubj(m))).sort((a,b)=>b.created-a.created);
@@ -941,7 +982,7 @@ function marksHtml(){
   const by=new Map();for(const m of ms){const k=m.bid;if(!by.has(k))by.set(k,[]);by.get(k).push(m)}
   let h='';
   for(const[bid,arr]of by){const r=lib.get(bid);arr.sort((a,b)=>a.p-b.p||a.y-b.y);
-    h+=`<div class="sect"><h3><span>${esc(r?r.name:'Book not in this library')}</span><small>${arr.length}</small></h3>${arr.map(m=>`<button class="hit ln" data-mk="${m.id}"><span class="t"><i class="sw ${esc(m.color||'none')}"></i>${esc(m.kind==='page'?'Bookmarked page':m.text)}${m.note?`<br><em>${esc(m.note)}</em>`:''}</span><span class="pg">p. ${m.p}</span><span class="c">${m.card?'Flashcard ':''}${m.viva?'Viva ':''}${yearsTag(m.pyq)}</span></button>`).join('')}</div>`}
+    h+=`<div class="sect"><h3><span>${esc(r?r.name:'Book not in this library')}</span><small>${arr.length}</small></h3>${arr.map(m=>`<div class="arow"><button class="hit ln" data-mk="${m.id}"><span class="t"><i class="sw ${esc(m.color||'none')}"></i>${esc(m.kind==='page'?'Bookmarked page':m.text)}${m.note?`<br><em>${esc(m.note)}</em>`:''}</span><span class="pg">p. ${m.p}</span><span class="c">${m.card?'Flashcard ':''}${m.viva?'Viva ':''}${yearsTag(m.pyq)}</span></button>${attChip('m:'+m.id,m.kind==='page'?'Bookmarked page '+m.p:m.text.slice(0,120))}</div>${attThumbs('m:'+m.id)}`).join('')}</div>`}
   return h;
 }
 /* flashcards */
@@ -962,10 +1003,11 @@ function paintCards(){
   B.innerHTML=`<p class="note" style="margin:0 0 10px">${due.length} due · ${all.length} total</p><div class="fc">
     <p class="lbl">${esc(r?r.name:'')} · page ${card.p} ${yearsTag(card.pyq)}</p>
     <div class="fq">${card.card.q?esc(card.card.q):clozeOf(card.text)}</div>
-    ${cardShow?`<div class="fa">${esc(card.text)}${card.note?`<br><em>${esc(card.note)}</em>`:''}</div>
+    ${cardShow?`<div class="fa">${esc(card.text)}${card.note?`<br><em>${esc(card.note)}</em>`:''}${attThumbs('m:'+card.id)}</div>
     <div class="row" style="justify-content:stretch"><button class="btn ghost" data-fc="0" style="flex:1">Didn't know</button><button class="btn" data-fc="1" style="flex:1">Knew it</button></div>
-    <button class="btn ghost sm" data-fcopen type="button" style="margin-top:10px">Open this page</button>`:`<button class="btn wide" data-fcshow type="button">Show answer</button>`}
+    <div class="row" style="justify-content:flex-start;margin-top:10px"><button class="btn ghost sm" data-fcopen type="button">Open this page</button>${attChip('m:'+card.id,card.text.slice(0,120))}</div>`:`<button class="btn wide" data-fcshow type="button">Show answer</button>`}
   </div>`;
+  fillThumbs(B);
 }
 function whenText(t){const d=t-Date.now();if(d<=0)return'now';if(d<36e5)return`in ${Math.max(1,Math.round(d/6e4))} min`;if(d<864e5)return`in ${Math.round(d/36e5)} hours`;return`in ${Math.round(d/864e5)} days`}
 async function gradeCard(ok){
@@ -984,14 +1026,14 @@ function trackHtml(){
   h+=`<div class="prog"><div class="bar"><div style="width:${done}%"></div></div><p class="note" style="margin:6px 0 0">${ts.length} cases · ${cnt[0]} not seen · ${cnt[1]} seen · ${cnt[2]} presented · ${cnt[3]} revised</p></div>`;
   h+=`<div class="filters" style="margin-top:12px">${[[-1,'All'],...STATUS.map((s,i)=>[i,s])].map(([k,n])=>`<button type="button" data-tf="${k}" aria-pressed="${trkFilter===k}">${n}</button>`).join('')}</div>`;
   const list=ts.filter(t=>trkFilter<0||t.status===trkFilter);
-  h+=`<ul class="trk">${list.map(t=>`<li class="st${t.status}"><button class="tn" data-tq="${t.id}">${esc(t.name)}${stScope==='all'?`<small> · ${esc(t.subject)}</small>`:''}<small>${t.last?' · last '+new Date(t.last).toLocaleDateString():''}</small></button><span>${yearsTag(t.pyq)}</span><button class="stb" data-ts="${t.id}" aria-label="Change status of ${esc(t.name)}">${esc(STATUS[t.status])}</button><button class="x" data-tm="${t.id}" aria-label="More for ${esc(t.name)}">⋯</button></li>`).join('')}</ul>`;
+  h+=`<ul class="trk">${list.map(t=>`<li class="st${t.status}"><button class="tn" data-tq="${t.id}">${esc(t.name)}${stScope==='all'?`<small> · ${esc(t.subject)}</small>`:''}<small>${t.last?' · last '+new Date(t.last).toLocaleDateString():''}</small></button><span>${yearsTag(t.pyq)}</span><button class="stb" data-ts="${t.id}" aria-label="Change status of ${esc(t.name)}">${esc(STATUS[t.status])}</button>${attChip('t:'+t.id,t.name)}<button class="x" data-tm="${t.id}" aria-label="More for ${esc(t.name)}">⋯</button></li>`).join('')}</ul>`;
   return h;
 }
 function editTopic(t){
   let years=[...(t.pyq||[])];
   dialog(`<h2>${esc(t.name)}</h2><label for="tName">Topic</label><input id="tName" value="${esc(t.name)}"><label for="tStat">Status</label><select id="tStat">${STATUS.map((s,i)=>`<option value="${i}"${i===t.status?' selected':''}>${s}</option>`).join('')}</select><label for="tY">Asked in exam (years, separated by commas)</label><input id="tY" data-skip value="${esc(years.join(', '))}" placeholder="e.g. 2019, 2022"><div class="row"><button class="btn ghost left" data-rm>Delete</button><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`,
   ()=>{const n=$('#tName').value.trim();if(!n)return false;t.name=n;const st=+$('#tStat').value;if(st!==t.status){t.status=st;t.last=Date.now()}t.pyq=$('#tY').value.split(/[,;]+/).map(x=>x.trim()).filter(Boolean);saveTopic(t);paintStudy();if(lastResults)paintResults()},
-  ()=>{tracker.delete(t.id);tx('topics','readwrite',s=>s.delete(t.id)).catch(()=>{});paintStudy();if(lastResults)paintResults()});
+  ()=>{tracker.delete(t.id);attDrop('t:'+t.id);tx('topics','readwrite',s=>s.delete(t.id)).catch(()=>{});paintStudy();if(lastResults)paintResults()});
 }
 /* PYQ list */
 function pyqHtml(){
@@ -1001,7 +1043,7 @@ function pyqHtml(){
   if(!items.length)return`<div class="empty"><b>No exam questions tagged yet.</b><br>Tag a year in two ways: in a book, tap a line and choose <b>Exam year</b>; or in the case tracker, tap ⋯ next to a case. Search results then show “Asked 2019” and you can filter to “Asked in exams”.</div>`;
   const by=new Map();for(const it of items)for(const y of it.ys){if(!by.has(y))by.set(y,[]);by.get(y).push(it)}
   const ys=[...by.keys()].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
-  return`<p class="note" style="margin:0 0 10px">Topics and lines you tagged as asked in exams, newest first. Tap one to open it.</p>`+ys.map(y=>`<div class="sect"><h3><span>${esc(y)}</span><small>${by.get(y).length}</small></h3>${by.get(y).map(it=>it.m?`<button class="hit ln" data-mk="${it.m.id}"><span class="t">${esc(it.m.kind==='page'?'Bookmarked page':it.m.text)}${it.m.note?`<br><em>${esc(it.m.note)}</em>`:''}</span><span class="pg">p. ${it.m.p}</span><span class="c"><b>${esc((lib.get(it.m.bid)||{}).name||'')}</b></span></button>`:`<button class="hit" data-tq="${it.t.id}"><span class="t">${esc(it.t.name)}</span><span class="pg">Search →</span><span class="c">Case tracker · ${esc(STATUS[it.t.status])}</span></button>`).join('')}</div>`).join('');
+  return`<p class="note" style="margin:0 0 10px">Topics and lines you tagged as asked in exams, newest first. Tap one to open it.</p>`+ys.map(y=>`<div class="sect"><h3><span>${esc(y)}</span><small>${by.get(y).length}</small></h3>${by.get(y).map(it=>it.m?`<div class="arow"><button class="hit ln" data-mk="${it.m.id}"><span class="t">${esc(it.m.kind==='page'?'Bookmarked page':it.m.text)}${it.m.note?`<br><em>${esc(it.m.note)}</em>`:''}</span><span class="pg">p. ${it.m.p}</span><span class="c"><b>${esc((lib.get(it.m.bid)||{}).name||'')}</b></span></button>${attChip('m:'+it.m.id,it.m.text.slice(0,120))}</div>`:`<div class="arow"><button class="hit" data-tq="${it.t.id}"><span class="t">${esc(it.t.name)}</span><span class="pg">Search →</span><span class="c">Case tracker · ${esc(STATUS[it.t.status])}</span></button>${attChip('t:'+it.t.id,it.t.name)}</div>`).join('')}</div>`).join('');
 }
 /* backup and settings */
 function backupHtml(){
@@ -1062,7 +1104,7 @@ async function restore(file){
       const o=JSON.parse(line,dec);
       if(!head){if(o.app!=='mbbs-clinical-pro')throw new Error('This is not a backup from MBBS Clinical Pro.');head=o;kind=o.kind;continue}
       let{s,k,v}=o;
-      if(s==='kv'){if(k==='subjects'&&Array.isArray(v)){for(const x of v)if(!subjects.includes(x))subjects.push(x);await saveSubjects()}if(k==='clin'&&v){Object.assign(clin.skills,v.skills||{});for(const[pk,pv]of Object.entries(v.pf||{}))clin.pf[pk]=pv;await saveClin()}continue}
+      if(s==='kv'){if(k==='subjects'&&Array.isArray(v)){for(const x of v)if(!subjects.includes(x))subjects.push(x);await saveSubjects()}if(k==='ytl'&&Array.isArray(v)){for(const y of v)if(!ytl.some(x=>x.id===y.id))ytl.push(y);await saveYt()}if(k==='notes'&&v&&Array.isArray(v.folders)){for(const f of v.folders)if(!nfFolder(f.id))notes.folders.push(f);await saveNotes()}if(k==='clin'&&v){Object.assign(clin.skills,v.skills||{});for(const[pk,pv]of Object.entries(v.pf||{}))clin.pf[pk]=pv;await saveClin()}continue}
       if(s==='meta'){
         const local=[...lib.values()].find(r=>r.id===v.id)||[...lib.values()].find(r=>r.size===v.size&&r.name===v.name);
         if(local){idMap.set(v.id,local.id);continue}
@@ -1182,9 +1224,195 @@ $('#shelf').addEventListener('click',e=>{
 });
 function editBook(r){
   dialog(`<h2>${esc(r.name)}</h2><label for="eSub">Subject</label><select id="eSub">${subjects.map(s=>`<option${s===r.subject?' selected':''}>${esc(s)}</option>`).join('')}</select><label for="eCat">Type</label><select id="eCat">${CATS.map(c=>`<option value="${c.k}"${c.k===r.cat?' selected':''}>${c.n}</option>`).join('')}</select><div class="row"><button class="btn ghost left" data-rm>Remove book</button><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`,()=>{
-    r.subject=$('#eSub').value;r.cat=$('#eCat').value;saveMeta(r);render();runSearch()},
+    if(r.nf&&r.subject!==$('#eSub').value)r.folder='';r.subject=$('#eSub').value;r.cat=$('#eCat').value;saveMeta(r);render();runSearch()},
     ()=>dialog(`<h2>Remove this book?</h2><p>“${esc(r.name)}”, its search index and your highlights in it will be deleted from this device. Your original PDF in Files is not touched.</p><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Remove</button></div>`,()=>{if(jobs.some(j=>j.id===r.id&&j!==jobs[0]))jobs.splice(jobs.findIndex(j=>j.id===r.id),1);removeBook(r.id)}));
 }
+/* ================= lecture notes folders: per subject, with subfolders; PDFs inside are searchable ================= */
+let notes={folders:[],files:[]};const nfAt={};let nfOpen=true;
+const saveNotes=()=>tx('kv','readwrite',s=>s.put(notes,'notes')).catch(()=>{});
+const nfFolder=id=>notes.folders.find(f=>f.id===id);
+const nfKids=(subj,pid)=>notes.folders.filter(f=>f.subject===subj&&(f.parent||'')===(pid||'')).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+const nfPdfs=(subj,fid)=>[...lib.values()].filter(r=>r.nf&&r.subject===subj&&(r.folder||'')===(fid||''));
+const nfOthers=(subj,fid)=>notes.files.filter(f=>f.subject===subj&&(f.folder||'')===(fid||''));
+function nfDesc(id){const out=[id];for(let i=0;i<out.length;i++)for(const f of notes.folders)if(f.parent===out[i])out.push(f.id);return out}
+function nfCount(subj,id){const ids=new Set(nfDesc(id));return [...lib.values()].filter(r=>r.nf&&r.subject===subj&&ids.has(r.folder)).length+notes.files.filter(f=>f.subject===subj&&ids.has(f.folder)).length+notes.folders.filter(f=>ids.has(f.parent)).length}
+function nfPath(id){const p=[];let f=nfFolder(id);while(f){p.unshift(f);f=nfFolder(f.parent)}return p}
+const nfIcon=n=>/\.(png|jpe?g|gif|webp|heic|heif)$/i.test(n)?'🖼️':/\.(pptx?|key)$/i.test(n)?'📊':/\.(docx?|pages|rtf|txt|md)$/i.test(n)?'📝':/\.(mp3|m4a|wav|aac)$/i.test(n)?'🎧':/\.(mp4|mov|m4v|webm)$/i.test(n)?'🎬':'📄';
+function nfHtml(){
+  const subj=cur;let at=nfAt[subj]||'';if(at&&!nfFolder(at))at=nfAt[subj]='';
+  const path=nfPath(at),kids=nfKids(subj,at),pdfs=nfPdfs(subj,at).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})),oth=nfOthers(subj,at).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  const total=notes.folders.filter(f=>f.subject===subj).length+[...lib.values()].filter(r=>r.nf&&r.subject===subj).length+notes.files.filter(f=>f.subject===subj).length;
+  let h=`<details class="nf" ${nfOpen?'open':''}><summary><span>📁 Lecture notes folders</span><small>${total?total+' item'+(total>1?'s':''):'Empty'}</small></summary>`;
+  h+=`<nav class="crumb"><button data-nfgo="">${esc(subj)}</button>${path.map(f=>`<span>›</span><button data-nfgo="${f.id}">${esc(f.name)}</button>`).join('')}</nav>`;
+  h+=`<div class="nfbtns"><button class="btn sm" data-nfadd>+ Add files here</button><button class="btn ghost sm" data-nfnew>+ New folder</button>${at?`<button class="btn ghost sm" data-nfup>‹ Back</button><button class="btn ghost sm" data-nfmenu="${at}">Folder options</button>`:''}</div>`;
+  if(!kids.length&&!pdfs.length&&!oth.length)h+=`<p class="note">${at?'This folder is empty.':'Make folders like “Unit 1 lectures” or “Dr Rao’s notes”, then add PDFs, photos, slides or any file. PDFs here are searchable like your books.'}</p>`;
+  h+='<ul class="nfl">';
+  for(const f of kids){const n=nfCount(subj,f.id);h+=`<li><button class="nfrow" data-nfgo="${f.id}"><i>📁</i><b>${esc(f.name)}</b><small>${n?n+' item'+(n>1?'s':''):'empty'}</small></button><button class="dots" data-nfmenu="${f.id}" aria-label="Folder options">⋯</button></li>`}
+  for(const r of pdfs){const j=jobs.find(x=>x.rec===r||x.id===r.id);
+    const st=j?`<span class="nfst" id="job-${r.id}"><span>${esc(j.stage)}…</span><div class="bar"><div></div></div></span>`:r.status==='ready'?`${r.pages} pages · searchable`:`Stopped at page ${Math.min(r.next,r.pages)} of ${r.pages||'?'}`;
+    h+=`<li><button class="nfrow" ${r.status==='ready'?`data-open="${r.id}"`:`data-resume="${r.id}"`}><i>📕</i><b>${esc(r.name)}</b><small>${st}</small></button><button class="dots" data-nfpdf="${r.id}" aria-label="File options">⋯</button></li>`}
+  for(const f of oth)h+=`<li><button class="nfrow" data-nfopen="${f.id}"><i>${nfIcon(f.name)}</i><b>${esc(f.name)}</b><small>${fmtSize(f.size||0)}</small></button><button class="dots" data-nffile="${f.id}" aria-label="File options">⋯</button></li>`;
+  for(const j of jobs.filter(j=>j.kind==='new'&&j.nf&&j.subject===subj&&(j.folder||'')===at&&!j.rec))h+=`<li><span class="nfrow"><i>📕</i><b>${esc(j.file.name)}</b><small class="nfst" id="job-${j.id}"><span>Waiting…</span><div class="bar"><div></div></div></small></span></li>`;
+  for(const j of failed.filter(j=>j.nf&&j.subject===subj&&(j.folder||'')===at))h+=`<li><span class="nfrow"><i>⚠️</i><b>${esc(j.file.name)}</b><small class="warn">${esc(j.err)}</small></span><button class="dots" data-dismiss="${j.id}">OK</button></li>`;
+  return h+'</ul></details>';
+}
+function paintNotes(){const el=$('#nfBox');if(el)el.innerHTML=nfHtml();jobs.forEach(paintJob)}
+async function nfAddFiles(list){
+  const subj=cur,folder=nfAt[subj]||'',pdf=[];let n=0;
+  for(const f of list){
+    if(/\.pdf$/i.test(f.name)||f.type==='application/pdf'){pdf.push(f);continue}
+    const id='n'+uid();toast(`Saving ${f.name}…`);
+    try{const where=await storeFile(id,f,()=>{});notes.files.push({id,name:f.name,type:f.type||'',size:f.size,subject:subj,folder,where,added:Date.now()});n++}
+    catch(e){toast(e&&e.name==='QuotaExceededError'?'Not enough space for '+f.name:'Could not save '+f.name)}
+  }
+  if(n){await saveNotes();toast(`${n} file${n>1?'s':''} added`)}
+  for(const f of pdf)jobs.push({kind:'new',file:f,subject:subj,cat:'lect',copy:true,ocr:prefs.ocr,nf:true,folder,id:'b'+uid(),stage:'Waiting',done:0,total:0});
+  render();if(pdf.length)runJobs();
+}
+async function nfBlob(f){
+  let b=null;
+  if(f.where==='opfs'&&OPFS)try{b=await(await OPFS.getFileHandle(f.id+'.pdf')).getFile()}catch(e){}
+  if(!b)try{b=await tx('file','readonly',s=>s.get(f.id))}catch(e){}
+  return b?new File([b],f.name,{type:f.type||b.type||''}):null;
+}
+async function nfOpenFile(f){
+  const file=await nfBlob(f);if(!file){toast('This file is missing. Add it again.');return}
+  const url=URL.createObjectURL(file),img=/^image\//.test(file.type)||/\.(png|jpe?g|gif|webp)$/i.test(f.name),txt=/^text\//.test(file.type)||/\.(txt|md)$/i.test(f.name);
+  const canShare=navigator.canShare&&navigator.canShare({files:[file]});
+  let body=img?`<img class="nfimg" src="${url}" alt="${esc(f.name)}">`:txt?`<pre class="nftxt">${esc((await file.text()).slice(0,200000))}</pre>`:`<p>This kind of file (${esc(f.name.split('.').pop().toUpperCase())}) opens in another app. Tap <b>Open in…</b> and pick an app such as PowerPoint, Word, Keynote or Files.</p>`;
+  dialog(`<h2>${esc(f.name)}</h2>${body}<div class="row">${canShare?'<button class="btn ghost" id="nfShare" type="button">Open in… / Share</button>':''}<a class="btn ghost" href="${url}" download="${esc(f.name)}">Save</a><button class="btn" data-x>Close</button></div>`,()=>{});
+  const s=$('#nfShare');if(s)s.onclick=()=>navigator.share({files:[file],title:f.name}).catch(()=>{});
+}
+function nfFolderOpts(subj,except){const bad=new Set(except?nfDesc(except):[]);const out=[`<option value="">${esc(subj)} (top)</option>`];
+  const walk=(pid,d)=>{for(const f of nfKids(subj,pid)){if(bad.has(f.id))continue;out.push(`<option value="${f.id}">${'— '.repeat(d)}${esc(f.name)}</option>`);walk(f.id,d+1)}};walk('',1);return out.join('')}
+function nfNewFolder(){
+  const subj=cur,parent=nfAt[subj]||'';
+  dialog(`<h2>New folder</h2><label for="nfName">Folder name</label><input id="nfName" maxlength="60" placeholder="e.g. Unit 1 lectures"><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Create</button></div>`,v=>{v=(v||'').trim();if(!v)return false;notes.folders.push({id:'f'+uid(),name:v,parent,subject:subj,added:Date.now()});saveNotes();render()});
+}
+function nfFolderMenu(id){
+  const f=nfFolder(id);if(!f)return;
+  dialog(`<h2>📁 ${esc(f.name)}</h2><label for="nfName">Name</label><input id="nfName" maxlength="60" value="${esc(f.name)}"><label for="nfMove">Inside</label><select id="nfMove">${nfFolderOpts(f.subject,f.id)}</select><div class="row"><button class="btn ghost left" data-rm>Delete folder</button><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`,
+    v=>{v=(v||'').trim();if(!v)return false;f.name=v;f.parent=$('#nfMove').value;saveNotes();render()},
+    ()=>{const n=nfCount(f.subject,f.id);
+      dialog(`<h2>Delete “${esc(f.name)}”?</h2><p>${n?`Everything inside it (${n} item${n>1?'s':''}, including subfolders) will be deleted from this app. `:''}Your original files in Files or Photos are not touched.</p><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Delete</button></div>`,()=>{nfDeleteFolder(f)})});
+  const sel=$('#nfMove');if(sel)sel.value=f.parent||'';
+}
+async function nfDeleteFolder(f){
+  const ids=new Set(nfDesc(f.id));
+  for(const r of[...lib.values()])if(r.nf&&ids.has(r.folder)){const i=jobs.findIndex(j=>j.id===r.id);if(i>0)jobs.splice(i,1);await removeBook(r.id)}
+  for(const x of notes.files.filter(x=>ids.has(x.folder)))await nfRemoveFile(x,true);
+  notes.folders=notes.folders.filter(x=>!ids.has(x.id));
+  if(ids.has(nfAt[f.subject]))nfAt[f.subject]=f.parent||'';
+  await saveNotes();render();setStatus();
+}
+async function nfRemoveFile(f,quiet){
+  notes.files=notes.files.filter(x=>x.id!==f.id);
+  try{await tx('file','readwrite',s=>s.delete(f.id))}catch(e){}
+  if(OPFS)try{await OPFS.removeEntry(f.id+'.pdf')}catch(e){}
+  if(!quiet){await saveNotes();render();setStatus()}
+}
+function nfFileMenu(f,isPdf){
+  const name=isPdf?f.name:f.name.replace(/\.[^.]+$/,''),ext=isPdf?'':(f.name.match(/\.[^.]+$/)||[''])[0];
+  dialog(`<h2>${esc(f.name)}</h2><label for="nfName">Name</label><input id="nfName" maxlength="120" value="${esc(name)}"><label for="nfMove">Folder</label><select id="nfMove">${nfFolderOpts(f.subject)}</select><div class="row"><button class="btn ghost left" data-rm>Delete</button><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`,
+    v=>{v=(v||'').trim();if(!v)return false;f.folder=$('#nfMove').value;if(isPdf){f.name=v;saveMeta(f);runSearch()}else{f.name=v+ext;saveNotes()}render()},
+    ()=>dialog(`<h2>Delete this file?</h2><p>“${esc(f.name)}” will be deleted from this app${isPdf?', with its search index and your highlights in it':''}. Your original file is not touched.</p><div class="row"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Delete</button></div>`,()=>{if(isPdf){const i=jobs.findIndex(j=>j.id===f.id);if(i>0)jobs.splice(i,1);removeBook(f.id)}else nfRemoveFile(f)}));
+  const sel=$('#nfMove');if(sel)sel.value=f.folder||'';
+}
+$('#nfBox').addEventListener('click',e=>{
+  const sm=e.target.closest('summary');if(sm){setTimeout(()=>{const d=$('#nfBox details');if(d)nfOpen=d.open},0);return}
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if('nfgo' in d){nfAt[cur]=d.nfgo;paintNotes();return}
+  if('nfup' in d){const f=nfFolder(nfAt[cur]);nfAt[cur]=f?f.parent||'':'';paintNotes();return}
+  if('nfadd' in d){$('#nfFile').click();return}
+  if('nfnew' in d){nfNewFolder();return}
+  if(d.nfmenu){nfFolderMenu(d.nfmenu);return}
+  if(d.nfopen){const f=notes.files.find(x=>x.id===d.nfopen);if(f)nfOpenFile(f);return}
+  if(d.nffile){const f=notes.files.find(x=>x.id===d.nffile);if(f)nfFileMenu(f,false);return}
+  if(d.nfpdf){const r=lib.get(d.nfpdf);if(r)nfFileMenu(r,true);return}
+  if(d.open){openBook(lib.get(d.open),{p:1,y:0});return}
+  if(d.resume){const r=lib.get(d.resume);if(r&&!jobs.some(j=>j.id===r.id)){jobs.push({kind:'resume',rec:r,id:r.id,stage:'Waiting',done:0,total:0});render();runJobs()}return}
+  if(d.dismiss){const i=failed.findIndex(j=>j.id===d.dismiss);if(i>=0)failed.splice(i,1);render();return}
+});
+$('#nfFile').onchange=e=>{const l=[...e.target.files];e.target.value='';if(l.length)nfAddFiles(l)};
+
+/* ================= photos and files attached to study items; YouTube lecture links ================= */
+let att={},ytl=[];let ytFilter='all',attKey=null,attLabel='';
+const saveAtt=()=>tx('kv','readwrite',s=>s.put(att,'att')).catch(()=>{});
+const saveYt=()=>tx('kv','readwrite',s=>s.put(ytl,'ytl')).catch(()=>{});
+const attN=k=>(att[k]||[]).length;
+const attChip=(k,label)=>`<button class="attb${attN(k)?' has':''}" type="button" data-att="${esc(k)}" data-attl="${esc(label||'')}" aria-label="Photos and files">📎 ${attN(k)||'+'}</button>`;
+const attThumbs=k=>attN(k)?`<div class="attth" data-attth="${esc(k)}"></div>`:'';
+const isImg=f=>/^image\//.test(f.type||'')||/\.(png|jpe?g|gif|webp|heic|heif)$/i.test(f.name);
+const thumbUrls=new Map();
+async function thumbUrl(f){if(thumbUrls.has(f.id))return thumbUrls.get(f.id);const b=await nfBlob(f);if(!b)return null;const u=URL.createObjectURL(b);thumbUrls.set(f.id,u);return u}
+async function fillThumbs(root){
+  for(const el of(root||document).querySelectorAll('[data-attth]')){
+    const fs=att[el.dataset.attth]||[];let h='';
+    for(const f of fs){if(isImg(f)){const u=await thumbUrl(f);h+=u?`<button type="button" class="tile" data-ao="${f.id}" data-ak="${esc(el.dataset.attth)}"><img src="${u}" alt="${esc(f.name)}"></button>`:''}else h+=`<button type="button" class="tile doc" data-ao="${f.id}" data-ak="${esc(el.dataset.attth)}"><i>${nfIcon(f.name)}</i><small>${esc(f.name)}</small></button>`}
+    el.innerHTML=h;
+  }
+}
+async function attDrop(k){const fs=att[k];if(!fs)return;delete att[k];for(const f of fs){try{await tx('file','readwrite',s=>s.delete(f.id))}catch(e){}if(OPFS)try{await OPFS.removeEntry(f.id+'.pdf')}catch(e){}}saveAtt()}
+function attDialog(k,label){
+  attKey=k;attLabel=label||attLabel;const fs=att[k]||[];
+  dialog(`<h2>📎 Photos and files</h2>${attLabel?`<p class="note" style="margin:0 0 10px">${esc(attLabel)}</p>`:''}<div class="attth big" data-attth="${esc(k)}">${fs.length?'':'<p class="note">Nothing attached yet. Add a photo of your handwritten notes, a ward photo, an X-ray, slides or any file.</p>'}</div>${fs.length?`<ul class="attl">${fs.map(f=>`<li><button type="button" class="nfrow" data-ao="${f.id}" data-ak="${esc(k)}"><i>${nfIcon(f.name)}</i><b>${esc(f.name)}</b><small>${fmtSize(f.size||0)}</small></button><button type="button" class="dots" data-adel="${f.id}" aria-label="Delete ${esc(f.name)}">✕</button></li>`).join('')}</ul>`:''}<div class="row"><button class="btn ghost" type="button" data-aadd>+ Add photo or file</button><button class="btn" data-x>Done</button></div>`,()=>{});
+  fillThumbs($('#dlgIn'));
+  $('#dlgIn').onclick=async e=>{
+    if(e.target.closest('[data-aadd]')){$('#attFile').click();return}
+    const o=e.target.closest('[data-ao]');if(o){const f=(att[o.dataset.ak]||[]).find(x=>x.id===o.dataset.ao);if(f)nfOpenFile(f);return}
+    const d=e.target.closest('[data-adel]');if(d){const f=(att[k]||[]).find(x=>x.id===d.dataset.adel);if(!f)return;
+      att[k]=att[k].filter(x=>x.id!==f.id);if(!att[k].length)delete att[k];await saveAtt();
+      try{await tx('file','readwrite',s=>s.delete(f.id))}catch(_){}if(OPFS)try{await OPFS.removeEntry(f.id+'.pdf')}catch(_){}
+      attDialog(k);attRefresh();return}
+  };
+}
+function attRefresh(){if($('#study').classList.contains('open'))paintStudy()}
+$('#attFile').onchange=async e=>{
+  const l=[...e.target.files];e.target.value='';const k=attKey;if(!l.length||!k)return;let n=0;
+  for(const f of l){const id='a'+uid();toast(`Saving ${f.name}…`);
+    try{const where=await storeFile(id,f,()=>{});(att[k]||(att[k]=[])).push({id,name:f.name,type:f.type||'',size:f.size,where,added:Date.now()});n++}
+    catch(err){toast(err&&err.name==='QuotaExceededError'?'Not enough space for '+f.name:'Could not save '+f.name)}}
+  if(n){await saveAtt();toast(`${n} attached`)}
+  attDialog(k);attRefresh();
+};
+document.addEventListener('click',e=>{
+  const a=e.target.closest('[data-att]');if(a&&!a.closest('#dlg')){e.preventDefault();e.stopPropagation();attDialog(a.dataset.att,a.dataset.attl);return}
+  const o=e.target.closest('[data-ao]');if(o&&!o.closest('#dlg')){e.preventDefault();e.stopPropagation();const f=(att[o.dataset.ak]||[]).find(x=>x.id===o.dataset.ao);if(f)nfOpenFile(f)}
+},true);
+
+/* YouTube lecture links */
+function ytIdOf(u){const m=String(u).match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([A-Za-z0-9_-]{11})/);return m?m[1]:null}
+const firstUrl=s=>{const m=String(s).match(/https?:\/\/[^\s<>"']+/i);return m?m[0]:(/^(www\.|youtu|m\.youtube)/i.test(s.trim())?'https://'+s.trim():null)};
+async function ytTitle(url){try{const c=new AbortController(),t=setTimeout(()=>c.abort(),5000);const r=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent(url),{signal:c.signal});clearTimeout(t);if(r.ok){const j=await r.json();return j.title||null}}catch(e){}return null}
+function ytHtml(){
+  const all=ytl.filter(y=>inScope(y.subject)).sort((a,b)=>b.added-a.added),nW=all.filter(y=>y.watched).length;
+  const list=all.filter(y=>ytFilter==='all'||(ytFilter==='w'?y.watched:!y.watched));
+  let h=`<form class="ytadd" id="ytAdd"><label class="lbl" for="ytUrl">Add an important lecture to ${esc(cur)}: in YouTube tap Share › Copy link, then paste it here</label><input id="ytUrl" placeholder="Paste the YouTube link" autocomplete="off" inputmode="url"><input id="ytTitle" placeholder="Title or topic (optional), e.g. Inguinal hernia examination" autocomplete="off"><button class="btn sm" type="submit">Add link</button></form>`;
+  if(!all.length)return h+`<div class="empty" style="margin-top:12px"><b>No lecture links yet.</b><br>Save the YouTube lectures you want to watch or revise. They also show up when you search that topic.</div>`;
+  h+=`<div class="filters" style="margin-top:12px">${[['all',`All (${all.length})`],['t',`To watch (${all.length-nW})`],['w',`Watched (${nW})`]].map(([k,n])=>`<button type="button" data-ytf="${k}" aria-pressed="${ytFilter===k}">${n}</button>`).join('')}</div>`;
+  h+=`<ul class="ytl">${list.map(y=>{const id=ytIdOf(y.url);return`<li class="${y.watched?'w':''}"><a class="ytlink" href="${esc(y.url)}" target="_blank" rel="noopener">${id?`<img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy">`:'<span class="ytph">▶</span>'}<span><b>${esc(y.title)}</b><small>${stScope==='all'?esc(y.subject)+' · ':''}${y.note?esc(y.note):''}${y.watched?' ✓ watched':''}</small></span></a><div class="ytbtns"><button type="button" class="btn ghost sm" data-ytw="${y.id}">${y.watched?'Watched ✓':'Mark watched'}</button>${attChip('y:'+y.id,y.title)}<button type="button" class="dots" data-yte="${y.id}" aria-label="Edit">⋯</button></div></li>`}).join('')}</ul>`;
+  return h;
+}
+function ytEdit(y){
+  dialog(`<h2>Lecture link</h2><label for="yT">Title</label><input id="yT" value="${esc(y.title)}"><label for="yU">Link</label><input id="yU" data-skip value="${esc(y.url)}" inputmode="url"><label for="yS">Subject</label><select id="yS">${subjects.map(s=>`<option${s===y.subject?' selected':''}>${esc(s)}</option>`).join('')}</select><label for="yN">Note (optional)</label><input id="yN" data-skip value="${esc(y.note||'')}" placeholder="e.g. watch from 12:30, best for viva"><div class="row"><button class="btn ghost left" data-rm>Delete</button><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`,
+    ()=>{const t=$('#yT').value.trim(),u=firstUrl($('#yU').value);if(!t||!u)return false;y.title=t;y.url=u;y.subject=$('#yS').value;y.note=$('#yN').value.trim();saveYt();paintStudy();if(lastResults)paintResults()},
+    ()=>{ytl=ytl.filter(x=>x!==y);saveYt();attDrop('y:'+y.id);paintStudy();if(lastResults)paintResults()});
+}
+function matchYt(Q){const out=[];for(const y of ytl){if(!(scopeAll||y.subject===cur))continue;const S=' '+toks(y.title+' '+(y.note||'')).join(' ')+' ';if(Q.slots.every(s=>slotIn(S,s)))out.push(y)}return out}
+$('#stBody').addEventListener('click',e=>{
+  const t=e.target;
+  const f=t.closest('[data-ytf]');if(f){ytFilter=f.dataset.ytf;paintStudy();return}
+  const w=t.closest('[data-ytw]');if(w){const y=ytl.find(x=>x.id===w.dataset.ytw);if(y){y.watched=!y.watched;saveYt();paintStudy()}return}
+  const ed=t.closest('[data-yte]');if(ed){const y=ytl.find(x=>x.id===ed.dataset.yte);if(y)ytEdit(y);return}
+});
+$('#stBody').addEventListener('submit',async e=>{if(e.target.id!=='ytAdd')return;e.preventDefault();
+  const u=firstUrl($('#ytUrl').value);if(!u){toast('Paste a link that starts with https://');$('#ytUrl').focus();return}
+  if(ytl.some(y=>y.url===u&&y.subject===cur)){toast('This link is already saved');return}
+  let title=$('#ytTitle').value.trim();const y={id:'y'+uid(),url:u,title:title||'YouTube lecture',subject:cur,note:'',added:Date.now(),watched:false};
+  ytl.push(y);await saveYt();paintStudy();toast('Lecture link saved');
+  if(!title){const t=await ytTitle(u);if(t){y.title=t;saveYt();if(stTab==='yt')paintStudy()}}
+});
+
 $('#results').addEventListener('click',e=>{
   const f=e.target.closest('[data-f]');if(f){catFilter=f.dataset.f;paintResults();return}
   if(e.target.closest('[data-moret]')){showTopics+=20;paintResults();return}
@@ -1260,7 +1488,7 @@ function skillsFor(q){
 }
 function skillCard(k,open){
   const done=clin.skills[k.id];
-  return`<details class="sk"${open?' open':''}><summary><span>${esc(k.n)}</span><small>${esc(CL.SYSNAME[k.sys]||'')}${done?' · <b class="ok">Practised ✓</b>':''}</small></summary><ol>${k.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol><div class="row" style="justify-content:flex-start"><button class="btn ghost sm" type="button" data-skfind="${esc(k.n)}">Find in my books</button>${ytLink(k.n+' demonstration','Video')}<button class="btn ${done?'ghost ':''}sm" type="button" data-skdone="${k.id}">${done?'Practised ✓':'Mark as practised'}</button></div></details>`;
+  return`<details class="sk"${open?' open':''}><summary><span>${esc(k.n)}</span><small>${esc(CL.SYSNAME[k.sys]||'')}${done?' · <b class="ok">Practised ✓</b>':''}</small></summary><ol>${k.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol><div class="row" style="justify-content:flex-start"><button class="btn ghost sm" type="button" data-skfind="${esc(k.n)}">Find in my books</button>${ytLink(k.n+' demonstration','Video')}<button class="btn ${done?'ghost ':''}sm" type="button" data-skdone="${k.id}">${done?'Practised ✓':'Mark as practised'}</button>${attChip('sk:'+k.id,k.n)}</div>${attThumbs('sk:'+k.id)}</details>`;
 }
 let stSkSys='all',stPf=null;
 function skillsHtml(){
@@ -1278,13 +1506,13 @@ function proformaHtml(){
   let total=0,done=0;P.s.forEach((sec,si)=>sec[1].forEach((_,ii)=>{total++;if(st.t[si+':'+ii])done++}));(st.add||[]).forEach((_,i)=>{total++;if(st.t['x:'+i])done++});
   let h=`<p class="note" style="margin:0 0 10px">Tick each point as you take the history and examine. Untick all before the next case.</p>
   <div class="filters">${keys.map(k=>`<button type="button" data-pfk="${k}" aria-pressed="${stPf===k}">${esc(CL.PROFORMA[k].n)}</button>`).join('')}</div>
-  <div class="rtools"><span class="pill">${done} of ${total} done</span><button class="btn ghost sm" type="button" data-pfreset>Untick all (new case)</button>${ytLink(P.n.replace(/:.*/,'')+' examination','Examination video')}</div>`;
+  <div class="rtools"><span class="pill">${done} of ${total} done</span><button class="btn ghost sm" type="button" data-pfreset>Untick all (new case)</button>${ytLink(P.n.replace(/:.*/,'')+' examination','Examination video')}${attChip('pf:'+stPf,P.n+' proforma')}</div>${attThumbs('pf:'+stPf)}`;
   P.s.forEach((sec,si)=>{h+=`<div class="sect"><h3><span>${esc(sec[0])}</span></h3><ul class="pfl">${sec[1].map((x,ii)=>`<li><label><input type="checkbox" data-pf="${si}:${ii}"${st.t[si+':'+ii]?' checked':''}><span>${esc(x)}</span></label></li>`).join('')}</ul></div>`});
   h+=`<div class="sect"><h3><span>My additions</span></h3><ul class="pfl">${(st.add||[]).map((x,i)=>`<li><label><input type="checkbox" data-pf="x:${i}"${st.t['x:'+i]?' checked':''}><span>${esc(x)}</span></label><button class="x" type="button" data-pfdel="${i}" aria-label="Delete">✕</button></li>`).join('')}</ul><form class="ff" id="pfAdd"><input id="pfNew" placeholder="Add your own point, e.g. Look for Janeway lesions" autocomplete="off"><button class="btn sm" type="submit">Add</button></form></div>`;
   return h;
 }
 function vivaItems(list,withBook){
-  return list.map(m=>{const r=lib.get(m.bid);return`<details class="vq"><summary>${esc(m.viva&&m.viva.q||'Viva: '+(m.kind==='page'?'bookmarked page':m.text.slice(0,90)))}</summary><div class="ans">${esc(m.kind==='page'?'Bookmarked page':m.text)}${m.note?`<br><em>${esc(m.note)}</em>`:''}${withBook?` <span class="note">(${esc(r?r.name:'')}, p. ${m.p})</span>`:''} ${yearsTag(m.pyq)}</div><div class="row" style="justify-content:flex-start"><button class="btn ghost sm" type="button" data-mo="${m.id}">Open page</button><button class="btn ghost sm" type="button" data-mk="${m.id}">Edit</button></div></details>`}).join('');
+  return list.map(m=>{const r=lib.get(m.bid);return`<details class="vq"><summary>${esc(m.viva&&m.viva.q||'Viva: '+(m.kind==='page'?'bookmarked page':m.text.slice(0,90)))}</summary><div class="ans">${esc(m.kind==='page'?'Bookmarked page':m.text)}${m.note?`<br><em>${esc(m.note)}</em>`:''}${withBook?` <span class="note">(${esc(r?r.name:'')}, p. ${m.p})</span>`:''} ${yearsTag(m.pyq)}</div><div class="row" style="justify-content:flex-start"><button class="btn ghost sm" type="button" data-mo="${m.id}">Open page</button><button class="btn ghost sm" type="button" data-mk="${m.id}">Edit</button>${attChip('m:'+m.id,m.viva&&m.viva.q||m.text.slice(0,120))}</div>${attThumbs('m:'+m.id)}</details>`}).join('');
 }
 function vivaListHtml(){
   const ms=[...marks.values()].filter(m=>m.viva&&inScope(markSubj(m))).sort((a,b)=>a.p-b.p);

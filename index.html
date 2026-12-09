@@ -169,7 +169,53 @@ h2 .x{font:600 13px/1 system-ui,sans-serif;border:0;background:none;color:var(--
 .mk.green{background:#7be08a66;border-left-color:#2e9e45}.mk.pink{background:#ff9cc866;border-left-color:#d0417f}.mk.blue{background:#8cc8ff66;border-left-color:#2f7fd1}.mk.none{background:transparent;border-left-color:#8e1d99}
 .mk span{position:absolute;right:2px;top:-16px;font-size:11px;font-weight:700;background:#8e1d99;color:#fff;border-radius:5px;padding:0 5px;mix-blend-mode:normal;white-space:nowrap}
 .bm{position:absolute;right:8px;top:6px;border:0;background:#8e1d99;color:#fff;font-size:12px;font-weight:700;border-radius:6px;padding:4px 8px}
+.arow{display:flex;align-items:stretch;gap:6px;padding-right:8px}.sect>.attth,.sect .in .attth{padding:0 12px}.arow>.hit{flex:1;min-width:0}
+.attb{flex:none;align-self:center;border:1px solid var(--line);background:var(--card);color:var(--mut);border-radius:999px;min-height:36px;min-width:52px;padding:0 10px;font-weight:700;cursor:pointer;font-size:14px}
+.attb.has{color:var(--brand2);border-color:var(--brand2)}
+.attth{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
+.attth .tile{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:0;width:84px;height:84px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.attth.big .tile{width:120px;height:120px}
+.attth .tile img{width:100%;height:100%;object-fit:cover;display:block}
+.attth .tile i{font-style:normal;font-size:26px}.attth .tile small{font-size:10px;color:var(--mut);padding:0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.attl{list-style:none;margin:0 0 8px;padding:0}.attl li{display:flex;align-items:center;border-top:1px solid var(--line)}
+.attl .dots{flex:none;border:0;background:none;color:var(--mut);font-size:18px;min-width:44px;min-height:44px;cursor:pointer}
+.ytadd{display:grid;gap:8px}.ytadd input{height:46px;border-radius:10px;border:1.5px solid var(--line);padding:0 12px;background:var(--card);color:var(--ink);font-size:16px}.ytadd .btn{justify-self:start}
+.ytl{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:10px}
+.ytl li{border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden}
+.ytl li.w{opacity:.75}
+.ytlink{display:flex;gap:12px;align-items:center;padding:8px;color:var(--ink);text-decoration:none}
+.ytlink img,.ytph{flex:none;width:128px;height:72px;border-radius:8px;object-fit:cover;background:#000}
+.ytph{display:flex;align-items:center;justify-content:center;color:#fff;font-size:26px}
+.ytlink span{min-width:0;display:flex;flex-direction:column;gap:4px}.ytlink b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ytlink small{color:var(--mut)}
+.ytbtns{display:flex;align-items:center;gap:6px;padding:0 8px 8px;flex-wrap:wrap}
+.ytbtns .dots{border:0;background:none;color:var(--mut);font-size:22px;min-width:44px;min-height:40px;cursor:pointer;margin-left:auto}
+a.hit{text-decoration:none;color:inherit}
+.nf{border:1px solid var(--line);border-radius:14px;margin:0 0 14px;background:var(--card,transparent);overflow:hidden}
+.nf>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;font-weight:800;font-size:16px}
+.nf>summary::-webkit-details-marker{display:none}
+.nf>summary small{font-weight:600;color:var(--mut);font-size:13px}
+.nf>summary::after{content:'▾';color:var(--mut);margin-left:6px}.nf:not([open])>summary::after{content:'▸'}
+.nf .crumb{display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:0 10px 6px;font-size:14px}
+.nf .crumb button{border:0;background:none;color:var(--brand);font-weight:700;padding:6px 4px;min-height:36px;cursor:pointer}
+.nf .crumb button:last-child{color:var(--ink)}.nf .crumb span{color:var(--mut)}
+.nfbtns{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 10px}
+.nf .note{padding:0 14px 12px;margin:0}
+.nfl{list-style:none;margin:0;padding:0 6px 8px}
+.nfl li{display:flex;align-items:center;border-top:1px solid var(--line)}
+.nfrow{flex:1;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:none;color:var(--ink);text-align:left;padding:10px 8px;min-height:52px;cursor:pointer;font:inherit}
+.nfrow i{font-style:normal;font-size:22px;flex:none}
+.nfrow b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.nfrow small{flex:none;color:var(--mut);font-size:12px;max-width:45%;text-align:right}
+.nfst{display:block;min-width:120px}.nfst .bar{margin-top:4px}
+.nfl .dots{flex:none;border:0;background:none;color:var(--mut);font-size:22px;min-width:44px;min-height:44px;cursor:pointer;border-radius:10px}
+.nfimg{display:block;max-width:100%;max-height:70vh;margin:0 auto 10px;border-radius:8px}
+.nftxt{white-space:pre-wrap;max-height:60vh;overflow:auto;font-size:14px;background:var(--line);padding:10px;border-radius:8px}
 .selband{position:absolute;left:0;right:0;outline:2px solid #4f46e5;background:#4f46e522;pointer-events:none}
+.selh{position:absolute;left:50%;width:64px;height:44px;margin:-22px 0 0 -32px;z-index:4;touch-action:none;cursor:ns-resize;display:flex;align-items:center;justify-content:center}
+.selh i{display:block;width:40px;height:16px;border-radius:9px;background:#4f46e5;border:2px solid #fff;box-shadow:0 1px 4px #0006}
+.selh i::before{content:'⇕';display:block;color:#fff;font:700 11px/12px system-ui;text-align:center;font-style:normal}
+.selh.on i{background:#312e81;transform:scale(1.15)}
 .rd{position:absolute;left:0;right:0;background:#4fc3f744;border-left:5px solid #0288d1;pointer-events:none}
 .vw.sepia .pg_ canvas{filter:sepia(.5) brightness(.96) contrast(.95)}.vw.sepia .scr{background:#d9cfb8}
 .vw.night .pg_{background:#111}.vw.night .pg_ canvas{filter:invert(.92) hue-rotate(180deg)}.vw.night .scr{background:#000}
@@ -262,6 +308,7 @@ details.vq .ans{padding:10px 14px;border-left:4px solid var(--hl);margin:10px 14
 <main class="main">
   <section aria-labelledby="shH">
     <h2 id="shH"><span>Books</span></h2>
+    <div id="nfBox"></div>
     <div class="drop" id="drop">
       <p class="lbl">Type of PDF</p>
       <div class="seg" id="catSeg" role="group" aria-label="Type of PDF"></div>
@@ -269,6 +316,8 @@ details.vq .ans{padding:10px 14px;border-left:4px solid var(--hl);margin:10px 14
       <label class="opt"><input type="checkbox" id="optOcr" checked><span>Read scanned pages (OCR)</span><small>Makes photographed or scanned pages searchable. It is slow, about 1 to 3 seconds a page, and runs only on pages without text.</small></label>
       <button class="btn wide" id="addBtn" type="button">Add PDFs</button>
       <input id="file" type="file" accept="application/pdf,.pdf" multiple hidden>
+      <input id="nfFile" type="file" multiple hidden>
+      <input id="attFile" type="file" multiple hidden>
       <input id="relinkFile" type="file" accept="application/pdf,.pdf" multiple hidden>
     </div>
     <div id="shelf"></div>
@@ -292,7 +341,7 @@ details.vq .ans{padding:10px 14px;border-left:4px solid var(--hl);margin:10px 14
   <div class="selbar" id="selbar" hidden>
     <p id="selTxt"></p>
     <div class="sbtns">
-      <button data-s="hl" data-line>Highlight</button><button data-s="note">Note</button><button data-s="pyq">Exam year</button><button data-s="viva">Viva Q</button><button data-s="card" data-line>Flashcard</button><button data-s="page">Bookmark page</button><button data-s="more" data-line>+ Next line</button><button data-s="speak">Read from here</button><button data-s="x" aria-label="Close">✕</button>
+      <button data-s="hl" data-line>Highlight</button><button data-s="note">Note</button><button data-s="pyq">Exam year</button><button data-s="viva">Viva Q</button><button data-s="card" data-line>Flashcard</button><button data-s="page">Bookmark page</button><button data-s="more" data-line>+ Next line</button><button data-s="all">Whole page</button><button data-s="speak">Read from here</button><button data-s="x" aria-label="Close">✕</button>
     </div>
   </div>
 </div>
@@ -300,7 +349,7 @@ details.vq .ans{padding:10px 14px;border-left:4px solid var(--hl);margin:10px 14
 <div class="ov" id="study" role="dialog" aria-modal="true" aria-label="My study">
   <div class="ovbar"><h2>My study</h2><button class="btn ghost sm" id="stClose" type="button">✕ Close</button></div>
   <div class="ovin">
-    <nav class="sttabs" id="stTabs" role="tablist"><button role="tab" data-tab="marks">Highlights and notes</button><button role="tab" data-tab="cards">Flashcards</button><button role="tab" data-tab="track">Case tracker</button><button role="tab" data-tab="viva">Viva questions</button><button role="tab" data-tab="skills">OSPE skills</button><button role="tab" data-tab="proforma">Case proforma</button><button role="tab" data-tab="pyq">PYQ list</button><button role="tab" data-tab="backup">Backup and settings</button></nav>
+    <nav class="sttabs" id="stTabs" role="tablist"><button role="tab" data-tab="marks">Highlights and notes</button><button role="tab" data-tab="cards">Flashcards</button><button role="tab" data-tab="track">Case tracker</button><button role="tab" data-tab="viva">Viva questions</button><button role="tab" data-tab="skills">OSPE skills</button><button role="tab" data-tab="proforma">Case proforma</button><button role="tab" data-tab="pyq">PYQ list</button><button role="tab" data-tab="yt">YT lectures</button><button role="tab" data-tab="backup">Backup and settings</button></nav>
     <div class="seg" id="stScope" role="group" aria-label="Which subjects"></div>
     <div id="stBody"></div>
   </div>
